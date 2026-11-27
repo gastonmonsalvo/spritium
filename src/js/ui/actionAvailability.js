@@ -4,89 +4,11 @@
  * botones y ítems de menú según el estado actual del editor.
  */
 
-import { state, subscribe } from "../core/state.js";
-import { hasPaintedPixels } from "../core/color.js";
+import { subscribe } from "../core/state.js";
 import { i18n } from "../i18n/I18nService.js";
+import { buildActionContext, ACTION_GUARDS, evaluateAction } from "./actionAvailabilityCore.js";
 
-/**
- * Construye el snapshot liviano de capacidades del editor en el frame actual.
- * @returns {{
- *   hasPixels: boolean,
- *   hasActiveLayerPixels: boolean,
- *   hasSelection: boolean,
- *   isLocked: boolean,
- *   isFolder: boolean,
- *   frameCount: number,
- *   layerCount: number,
- *   canUndo: boolean,
- *   canRedo: boolean,
- * }}
- */
-export function buildActionContext() {
-  const activeLayer = state.layers?.[state.activeLayerIndex];
-  const isFolder = activeLayer?.type === "folder";
-  const hasActiveLayerPixels =
-    (!isFolder && hasPaintedPixels(activeLayer?.grid)) ||
-    hasPaintedPixels(state.grid);
-  const hasPixels =
-    hasActiveLayerPixels ||
-    (Array.isArray(state.layers) && state.layers.some((l) => l?.type !== "folder" && hasPaintedPixels(l?.grid))) ||
-    (Array.isArray(state.frames) && state.frames.some((f) => Array.isArray(f?.layers) && f.layers.some((l) => l?.type !== "folder" && hasPaintedPixels(l?.grid))));
-  return {
-    hasPixels,
-    hasActiveLayerPixels,
-    hasSelection: Boolean(state.selection),
-    isLocked: Boolean(activeLayer?.locked),
-    isFolder,
-    frameCount: state.frames?.length || 1,
-    layerCount: state.layers?.length || 1,
-    canUndo: (state.undoStack?.length || 0) > 0,
-    canRedo: (state.redoStack?.length || 0) > 0,
-  };
-}
-
-const requireEditableLayer = (c) =>
-  (!c.isLocked && !c.isFolder) || (c.isFolder ? "guard.folder_active" : "guard.layer_locked");
-
-const requireActiveLayerPixelsAndEditable = (c) => {
-  const layerErr = requireEditableLayer(c);
-  if (layerErr !== true) return layerErr;
-  return c.hasActiveLayerPixels || "guard.empty_layer";
-};
-
-/** Tabla declarativa de guardas: retorna `true` o la clave i18n del motivo de bloqueo. */
-export const ACTION_GUARDS = {
-  undo: (c) => c.canUndo || "guard.no_undo",
-  redo: (c) => c.canRedo || "guard.no_redo",
-  downloadCurrent: (c) => c.hasPixels || "guard.empty_canvas",
-  openExportModal: (c) => c.hasPixels || "guard.empty_canvas",
-  exportPureSpritesheetPng: (c) => c.hasPixels || "guard.empty_canvas",
-  exportPackedAtlas: (c) => c.hasPixels || "guard.empty_canvas",
-  openNormalMapModal: (c) => c.hasPixels || "guard.empty_canvas",
-  openDropShadowModal: (c) => c.hasPixels || "guard.empty_canvas",
-  openNoiseModal: requireEditableLayer,
-  openHslModal: requireActiveLayerPixelsAndEditable,
-  outlineAction: requireActiveLayerPixelsAndEditable,
-  invertColorsAction: requireActiveLayerPixelsAndEditable,
-  startFreeTransform: requireActiveLayerPixelsAndEditable,
-  rotSpriteAction: requireActiveLayerPixelsAndEditable,
-  deleteActiveFrame: (c) => c.frameCount > 1 || "guard.single_frame",
-  deleteActiveLayer: (c) => c.layerCount > 1 || "guard.single_layer",
-  deselectAction: (c) => c.hasSelection || "guard.no_selection",
-};
-
-/**
- * Evalúa si una acción está habilitada bajo el contexto dado.
- * @param {string} action
- * @param {ReturnType<typeof buildActionContext>} ctx
- * @returns {{ enabled: boolean, reasonKey: string|null }}
- */
-export function evaluateAction(action, ctx) {
-  const guard = ACTION_GUARDS[action];
-  if (!guard) return { enabled: true, reasonKey: null };
-  const res = guard(ctx);
-  return res === true ? { enabled: true, reasonKey: null } : { enabled: false, reasonKey: String(res) };
-}
+export { buildActionContextFromState, buildActionContext, ACTION_GUARDS, evaluateAction } from "./actionAvailabilityCore.js";
 
 /**
  * Sincroniza `disabled` y `title` de todos los controles `[data-action]` en el DOM.

@@ -8,6 +8,17 @@ import { commitFreeTransform } from "../tools/freeTransform.js";
 import { setStatus, refreshIcons } from "./status.js";
 import { i18n } from "../i18n/I18nService.js";
 import { getToolCursorCss } from "./cursors.js";
+import {
+  TILEMAP_PLACE_TOOLS,
+  BRUSH_SIZE_TOOLS,
+  TOOL_BUTTON_IDS,
+  computeMinBrushSize,
+  clampBrushSize,
+  normalizeLineMode,
+  clampCurveControlPoints,
+  normalizeNoiseBrushMode,
+  normalizeLineStyle,
+} from "../tools/toolStateCore.js";
 
 
 let lastPencilTool = "pencil";
@@ -51,57 +62,16 @@ export function selectActiveFilterTool() {
   setTool(lastFilterTool);
 }
 
-const TILEMAP_PLACE_TOOLS = new Set([
-  "pencil",
-  "eraser",
-  "bucket",
-  "eyedropper",
-  "line",
-  "rect",
-  "circle",
-  "triangle",
-  "polygon",
-  "contour",
-]);
-
-const BRUSH_SIZE_TOOLS = new Set([
-  "pencil",
-  "eraser",
-  "line",
-  "rect",
-  "circle",
-  "triangle",
-  "polygon",
-  "contour",
-  "blur",
-  "jumble",
-  "noise",
-  "spray",
-]);
-
-const TOOL_MIN_BRUSH_SIZE = {
-  spray: 3,
-  blur: 3,
-  jumble: 3,
-};
-
-const PATTERN_MIN_BRUSH_SIZE = {
-  checker: 2,
-  diag: 2,
-  dots: 2,
-};
-
 /**
  * Devuelve el grosor mínimo (en px) permitido para la herramienta y patrón activos.
  * @returns {number}
  */
 export function getMinBrushSize() {
-  const toolMin = TOOL_MIN_BRUSH_SIZE[state.currentTool] || 1;
-  const usesPattern =
-    !state.activeCustomBrushId &&
-    (state.currentTool === "pencil" || state.currentTool === "line");
-  const patternMin = usesPattern ? PATTERN_MIN_BRUSH_SIZE[state.activeBrushPattern] || 1 : 1;
-  return Math.max(toolMin, patternMin);
+  return computeMinBrushSize({
+    currentTool: state.currentTool,
+    activeCustomBrushId: state.activeCustomBrushId,
+    activeBrushPattern: state.activeBrushPattern,
+  });
 }
 
 /**
@@ -111,7 +81,7 @@ export function getMinBrushSize() {
  */
 export function setBrushSize(size, announce = true) {
   const minSize = getMinBrushSize();
-  const clamped = Math.max(minSize, Math.min(256, Math.round(Number(size) || minSize)));
+  const clamped = clampBrushSize(size, minSize);
   state.brushSize = clamped;
 
   const numInput = typeof document !== "undefined" ? document.getElementById("brushSizeNumber") : null;
@@ -140,7 +110,7 @@ export function setBrushSize(size, announce = true) {
 /** Cambia el modo de la herramienta de línea (straight o curve).
  * @param {string} mode */
 export function setLineMode(mode) {
-  state.lineMode = mode === "curve" ? "curve" : "straight";
+  state.lineMode = normalizeLineMode(mode);
   updateToolOptionsUI(state.currentTool);
   setStatus(
     state.lineMode === "curve"
@@ -152,7 +122,7 @@ export function setLineMode(mode) {
 /** Define la cantidad de puntos de control Bézier (1 a 3).
  * @param {number} count */
 export function setCurveControlPoints(count) {
-  state.curveControlPoints = Math.max(1, Math.min(3, Math.round(Number(count) || 1)));
+  state.curveControlPoints = clampCurveControlPoints(count);
   updateToolOptionsUI(state.currentTool);
   setStatus({ key: "log.curve_pts", params: { pts: state.curveControlPoints } });
 }
@@ -160,8 +130,7 @@ export function setCurveControlPoints(count) {
 /** Define el modo del pincel de Ruido ("monochrome" | "rgb" | "grayscale").
  * @param {string} mode */
 export function setNoiseBrushMode(mode) {
-  const valid = new Set(["monochrome", "rgb", "grayscale"]);
-  state.noiseBrushMode = valid.has(mode) ? mode : "monochrome";
+  state.noiseBrushMode = normalizeNoiseBrushMode(mode);
   updateToolOptionsUI(state.currentTool);
   setStatus({ key: `log.noise_mode_${state.noiseBrushMode}` });
 }
@@ -169,8 +138,7 @@ export function setNoiseBrushMode(mode) {
 /** Define el patrón de trazo para líneas.
  * @param {string} style */
 export function setLineStyle(style) {
-  state.lineStyle =
-    style === "dotted" || style === "dashed" || style === "dashdot" ? style : "solid";
+  state.lineStyle = normalizeLineStyle(style);
   updateToolOptionsUI(state.currentTool);
   const labels = {
     solid: "Sólida",
@@ -529,34 +497,7 @@ export function setTool(toolName) {
       .querySelectorAll("#tools .tool-btn")
       .forEach((b) => b.classList.remove("active"));
 
-    const map = {
-      pencil: "toolPencil",
-      line: "toolLine",
-      rect: "toolShapes",
-      circle: "toolShapes",
-      triangle: "toolShapes",
-      polygon: "toolPolyGroup",
-      contour: "toolPolyGroup",
-      blur: "toolFilterBrush",
-      jumble: "toolFilterBrush",
-      noise: "toolFilterBrush",
-      spray: "toolPencil",
-      move: "toolMove",
-      pan: "toolPan",
-      zoom: "toolZoom",
-      shading: "toolShading",
-      bucket: "toolBucket",
-      eyedropper: "toolEyedropper",
-      eraser: "toolEraser",
-      select: "toolSelect",
-      ellipseSelect: "toolSelect",
-      triangleSelect: "toolSelect",
-      lasso: "toolLasso",
-      magicSelect: "toolMagicSelect",
-      backgroundEraser: "toolBackgroundEraser",
-    };
-
-    const targetId = map[toolName];
+    const targetId = TOOL_BUTTON_IDS[toolName];
     if (targetId) {
       document.getElementById(targetId)?.classList.add("active");
     }

@@ -6,15 +6,22 @@
 
 import { state, getGridDims, MAX_GRID_DIM } from "../core/state.js";
 import { resizeCanvasCrop } from "../workspace/spriteActions.js";
+import {
+  getTiledFactors as getTiledFactorsForMode,
+  hitTestResizeEdgeRect,
+  snapResizeDim,
+  computeResizeTargets,
+} from "./canvasResizeCore.js";
 
-const EDGE_TOLERANCE_PX = 12;
+export {
+  EDGE_TOLERANCE_PX,
+  hitTestResizeEdgeRect,
+  snapResizeDim,
+  computeResizeTargets,
+} from "./canvasResizeCore.js";
 
 function getTiledFactors() {
-  const mode = state.tiledMode || "none";
-  return {
-    tilesX: mode === "x" || mode === "both" ? 3 : 1,
-    tilesY: mode === "y" || mode === "both" ? 3 : 1,
-  };
+  return getTiledFactorsForMode(state.tiledMode || "none");
 }
 
 function getOrCreateResizeOverlay() {
@@ -39,20 +46,16 @@ function getOrCreateResizeOverlay() {
  * @returns {"ew" | "ns" | "nwse" | null}
  */
 export function hitTestCanvasResizeEdge(e, canvas) {
-  if (!canvas || !e.altKey || e.ctrlKey || e.shiftKey || state.freeTransform) return null;
-  const rect = canvas.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return null;
-  const x = e.clientX;
-  const y = e.clientY;
-  if (x < rect.left + 8 || y < rect.top + 8) return null;
-  if (x > rect.right + EDGE_TOLERANCE_PX || y > rect.bottom + EDGE_TOLERANCE_PX) return null;
-
-  const nearRight = Math.abs(x - rect.right) <= EDGE_TOLERANCE_PX;
-  const nearBottom = Math.abs(y - rect.bottom) <= EDGE_TOLERANCE_PX;
-  if (nearRight && nearBottom) return "nwse";
-  if (nearRight) return "ew";
-  if (nearBottom) return "ns";
-  return null;
+  if (!canvas) return null;
+  return hitTestResizeEdgeRect({
+    clientX: e.clientX,
+    clientY: e.clientY,
+    altKey: e.altKey,
+    ctrlKey: e.ctrlKey,
+    shiftKey: e.shiftKey,
+    hasFreeTransform: Boolean(state.freeTransform),
+    rect: canvas.getBoundingClientRect(),
+  });
 }
 
 /**
@@ -63,25 +66,28 @@ export function createCanvasResizeDragController(canvas) {
   /** @type {{ mode: "ew"|"ns"|"nwse", startX: number, startY: number, startW: number, startH: number, targetW: number, targetH: number, cellPxX: number, cellPxY: number, lastClientX: number, lastClientY: number, snap8: boolean } | null} */
   let drag = null;
 
-  const snapDim = (val, snap8) => {
-    const rounded = snap8 ? Math.round(val / 8) * 8 : Math.round(val);
-    const min = snap8 ? 8 : 4;
-    return Math.max(min, Math.min(MAX_GRID_DIM, rounded));
-  };
-
   const updateTargets = (clientX, clientY, snap8) => {
     if (!drag) return;
     drag.lastClientX = clientX;
     drag.lastClientY = clientY;
     drag.snap8 = Boolean(snap8);
-    const dx = clientX - drag.startX;
-    const dy = clientY - drag.startY;
-    if (drag.mode === "ew" || drag.mode === "nwse") {
-      drag.targetW = snapDim(drag.startW + dx / drag.cellPxX, drag.snap8);
-    }
-    if (drag.mode === "ns" || drag.mode === "nwse") {
-      drag.targetH = snapDim(drag.startH + dy / drag.cellPxY, drag.snap8);
-    }
+    const next = computeResizeTargets({
+      mode: drag.mode,
+      startX: drag.startX,
+      startY: drag.startY,
+      startW: drag.startW,
+      startH: drag.startH,
+      targetW: drag.targetW,
+      targetH: drag.targetH,
+      clientX,
+      clientY,
+      cellPxX: drag.cellPxX,
+      cellPxY: drag.cellPxY,
+      snap8: drag.snap8,
+      maxGridDim: MAX_GRID_DIM,
+    });
+    drag.targetW = next.targetW;
+    drag.targetH = next.targetH;
   };
 
   const renderPreview = () => {

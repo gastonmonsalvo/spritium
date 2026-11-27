@@ -4,27 +4,9 @@
  */
 
 import { CANVAS_PX, state, getGridDims } from "../core/state.js";
+import { computeRulerMetrics } from "./rulersCore.js";
 
-function getTickStep(gridSize, cellPx) {
-  const idealStep = 48 / Math.max(0.5, cellPx);
-  const candidates = [1, 2, 4, 8, 16, 32, 64];
-  let step = candidates.find((c) => c >= idealStep) || 64;
-  if (gridSize <= 16) step = Math.min(step, 4);
-  return step;
-}
-
-function resolveRulerSteps(gridSize, cellPx) {
-  const cfg = state.rulerConfig;
-  if (cfg?.mode === "fixed") {
-    const requested = Math.max(1, Math.min(64, Math.round(Number(cfg.step) || 8)));
-    const tickMult = Math.max(1, Math.ceil(3 / Math.max(0.5, requested * cellPx)));
-    const tickStep = requested * tickMult;
-    const labelMult = Math.max(1, Math.ceil(28 / Math.max(0.5, tickStep * cellPx)));
-    return { tickStep, labelStep: tickStep * labelMult };
-  }
-  const auto = getTickStep(gridSize, cellPx);
-  return { tickStep: auto, labelStep: auto };
-}
+export { getTickStep, resolveRulerSteps, computeRulerMetrics } from "./rulersCore.js";
 
 /**
  * Dibuja las reglas superior e izquierda alineadas con el tamaño visual actual del canvas.
@@ -42,22 +24,26 @@ export function renderRulers() {
   if (!state.showRulers) return;
 
   const { w, h } = getGridDims();
-  const maxDim = Math.max(w, h);
-  const zoom = state.zoom || 1;
-  const baseCell = Math.max(1, Math.round(CANVAS_PX / maxDim));
-  const cellPx = baseCell * zoom;
-  const baseDisplayW = Math.round(w * baseCell * zoom);
-  const baseDisplayH = Math.round(h * baseCell * zoom);
-
-  const mode = state.tiledMode || "none";
-  const tilesX = mode === "x" || mode === "both" ? 3 : 1;
-  const tilesY = mode === "y" || mode === "both" ? 3 : 1;
-  const centerTx = tilesX > 1 ? 1 : 0;
-  const centerTy = tilesY > 1 ? 1 : 0;
-  const displayW = baseDisplayW * tilesX;
-  const displayH = baseDisplayH * tilesY;
-  const { tickStep: stepX, labelStep: labelStepX } = resolveRulerSteps(w, cellPx);
-  const { tickStep: stepY, labelStep: labelStepY } = resolveRulerSteps(h, cellPx);
+  const {
+    cellPx,
+    tilesX,
+    tilesY,
+    centerTx,
+    centerTy,
+    displayW,
+    displayH,
+    stepX,
+    labelStepX,
+    stepY,
+    labelStepY,
+  } = computeRulerMetrics({
+    w,
+    h,
+    zoom: state.zoom || 1,
+    canvasPx: CANVAS_PX,
+    tiledMode: state.tiledMode || "none",
+    rulerConfig: state.rulerConfig,
+  });
   const thickness = 20;
 
   if (topCanvas.width !== displayW || topCanvas.height !== thickness) {
