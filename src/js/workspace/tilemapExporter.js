@@ -4,9 +4,8 @@
  * Separado de tilemap.js para mantener cohesión (SRP) y grafo de dependencias acíclico.
  */
 
-import { state } from "../core/state.js";
+import { state, notify } from "../core/state.js";
 import { parseColorToRgba } from "../core/color.js";
-import { setStatus } from "../ui/status.js";
 import {
   getTilesetById,
   getActiveTileset,
@@ -32,7 +31,7 @@ export {
 export function exportActiveTilesetPng() {
   const ts = getActiveTileset();
   if (!ts || ts.tiles.length <= 1) {
-    setStatus({ key: "log.tm_no_tiles" }, true);
+    notify("status:show", { message: { key: "log.tm_no_tiles" }, isError: true });
     return;
   }
   const tileCount = ts.tiles.length - 1;
@@ -78,7 +77,7 @@ export function exportActiveTilesetPng() {
     a.download = `${proj}_${safeTs}_tileset.png`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setStatus({ key: "log.tm_ts_exported", params: { count: tileCount, w: canvas.width, h: canvas.height } });
+    notify("status:show", { message: { key: "log.tm_ts_exported", params: { count: tileCount, w: canvas.width, h: canvas.height } } });
   }, "image/png");
 }
 
@@ -88,7 +87,7 @@ export function exportActiveTilesetPng() {
 export function exportActiveTilemapJson() {
   const layer = getActiveTilemapLayer();
   if (!layer) {
-    setStatus({ key: "log.tm_need_layer" }, true);
+    notify("status:show", { message: { key: "log.tm_need_layer" }, isError: true });
     return;
   }
   const ts = getTilesetById(layer.tilesetId);
@@ -107,5 +106,5 @@ export function exportActiveTilemapJson() {
   a.download = `${proj}_${safeLayer}_tilemap.json`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  setStatus({ key: "log.tm_json_exported", params: { cols, rows } });
+  notify("status:show", { message: { key: "log.tm_json_exported", params: { cols, rows } } });
 }

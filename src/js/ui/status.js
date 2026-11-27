@@ -253,6 +253,11 @@ export function initLogHistory() {
     renderLogHistory();
   });
 
+  subscribe("status:show", (payload) => {
+    if (!payload) return;
+    setStatus(payload.message, Boolean(payload.isError), payload.category ?? null);
+  });
+
   i18n.addEventListener("langchange", () => {
     if (latestStatusMeta) {
       const statusText = typeof document !== "undefined" ? document.getElementById("statusText") : null;

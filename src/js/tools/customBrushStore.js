@@ -5,9 +5,10 @@
 import { state, getGridDims, notify } from "../core/state.js";
 import { renderAll } from "../canvas/canvas.js";
 import { isInsideSelection } from "./tools.js";
-import { setStatus } from "../ui/status.js";
 import { setTool, setBrushSize } from "../ui/toolsUI.js";
 import { i18n } from "../i18n/I18nService.js";
+
+const emitStatus = (message, isError = false) => notify("status:show", { message, isError });
 import {
   CUSTOM_BRUSHES_KEY,
   BUILTIN_BRUSH_PATTERNS,
@@ -65,7 +66,7 @@ export function setBrushPattern(patternId) {
   setBrushSize(state.brushSize, false);
   notify("brushes:active");
   const patObj = BUILTIN_BRUSH_PATTERNS.find((p) => p.id === state.activeBrushPattern);
-  setStatus(patObj ? { key: patObj.labelKey } : { key: "brush.pat_solid" });
+  emitStatus(patObj ? { key: patObj.labelKey } : { key: "brush.pat_solid" });
 }
 
 /**
@@ -84,7 +85,7 @@ export function selectCustomBrush(brushId) {
     setBrushSize(state.brushSize, false);
   }
   notify("brushes:active");
-  setStatus(
+  emitStatus(
     b
       ? {
           key: "brush.custom_active",
@@ -100,7 +101,7 @@ export function selectCustomBrush(brushId) {
 export function toggleCustomBrushColorMode() {
   state.customBrushMode = toggleBrushColorModeValue(state.customBrushMode);
   notify("brushes:changed");
-  setStatus(
+  emitStatus(
     state.customBrushMode === "color"
       ? { key: "brush.mode_orig" }
       : { key: "brush.mode_tint" },
@@ -117,7 +118,7 @@ export function createBrushFromSelection() {
     if (!selTools.has(state.currentTool)) {
       setTool("select");
     }
-    setStatus({ key: "brush.select_area" });
+    emitStatus({ key: "brush.select_area" });
     return;
   }
   state.pendingBrushFromSelection = false;
@@ -131,7 +132,7 @@ export function createBrushFromSelection() {
   });
 
   if (!brush) {
-    setStatus({ key: "brush.no_opaque" }, true);
+    emitStatus({ key: "brush.no_opaque" }, true);
     return;
   }
   if (!Array.isArray(state.customBrushes)) state.customBrushes = [];
@@ -145,7 +146,7 @@ export function createBrushFromSelection() {
   setBrushSize(getBrushNativeSize(brush), false);
   notify("brushes:changed");
   renderAll();
-  setStatus({
+  emitStatus({
     key: "brush.created",
     params: { w: brush.w, h: brush.h, px: getBrushNativeSize(brush) },
   });
@@ -183,7 +184,7 @@ export function resetUserBrushes() {
 export function exportCustomBrushes() {
   const payload = buildCustomBrushesExportPayload(state.customBrushes || []);
   if (!payload) {
-    setStatus({ key: "brush.none_to_export" }, true);
+    emitStatus({ key: "brush.none_to_export" }, true);
     return;
   }
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
@@ -193,7 +194,7 @@ export function exportCustomBrushes() {
   a.download = "spritium_brushes.sbrush.json";
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-  setStatus({ key: "brush.exported", params: { count: payload.brushes.length } });
+  emitStatus({ key: "brush.exported", params: { count: payload.brushes.length } });
 }
 
 /**
@@ -208,8 +209,8 @@ export async function importCustomBrushesFile(file) {
     state.customBrushes.push(...imported);
     saveUserBrushes();
     notify("brushes:changed");
-    setStatus({ key: "brush.imported", params: { count: imported.length } });
+    emitStatus({ key: "brush.imported", params: { count: imported.length } });
   } catch (err) {
-    setStatus({ key: "brush.import_err", params: { msg: err.message } }, true);
+    emitStatus({ key: "brush.import_err", params: { msg: err.message } }, true);
   }
 }
