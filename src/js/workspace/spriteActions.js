@@ -20,6 +20,19 @@ import {
 } from "../core/state.js";
 import { renderAll, applyZoom } from "../canvas/canvas.js";
 import { setStatus, updateResolutionButtons } from "../ui/index.js";
+import {
+  clampCanvasDimension,
+  cropGrid2D,
+  filterSelectionInBounds,
+  resampleGrid2D,
+} from "./canvasTransformCore.js";
+
+export {
+  clampCanvasDimension,
+  cropGrid2D,
+  filterSelectionInBounds,
+  resampleGrid2D,
+} from "./canvasTransformCore.js";
 import { i18n } from "../i18n/I18nService.js";
 import {
   manualCustomIndices,
@@ -360,8 +373,8 @@ function sampleDominantBlockColor(oldGrid, oldSize, targetSize, x, y) {
  * @param {number} targetSize
  */
 export async function changeResolution(targetWidth, targetHeight = targetWidth) {
-  const dstW = Math.max(4, Math.min(MAX_GRID_DIM, Math.round(Number(targetWidth) || 64)));
-  const dstH = Math.max(4, Math.min(MAX_GRID_DIM, Math.round(Number(targetHeight) || dstW)));
+  const dstW = clampCanvasDimension(targetWidth, MAX_GRID_DIM, 64);
+  const dstH = clampCanvasDimension(targetHeight, MAX_GRID_DIM, dstW);
   const { w: curW, h: curH } = getGridDims();
   if (curW === dstW && curH === dstH) return;
   const prevResBase = state.resBaseSnapshot;
@@ -388,30 +401,8 @@ export async function changeResolution(targetWidth, targetHeight = targetWidth) 
   const srcH = state.resBaseSnapshot.h || state.resBaseSnapshot.size;
   const srcFrames = state.resBaseSnapshot.frames;
 
-  const resampleGrid = (oldGrid) => {
-    if (dstW === srcW && dstH === srcH) return cloneGrid(oldGrid);
-    const newGrid = [];
-    if (dstW === dstH && srcW === srcH && dstW < srcW) {
-      for (let y = 0; y < dstH; y++) {
-        const row = new Array(dstW);
-        for (let x = 0; x < dstW; x++) {
-          row[x] = sampleDominantBlockColor(oldGrid, srcW, dstW, x, y);
-        }
-        newGrid.push(row);
-      }
-    } else {
-      for (let y = 0; y < dstH; y++) {
-        const row = new Array(dstW);
-        const srcY = Math.min(srcH - 1, Math.floor((y * srcH) / dstH));
-        for (let x = 0; x < dstW; x++) {
-          const srcX = Math.min(srcW - 1, Math.floor((x * srcW) / dstW));
-          row[x] = oldGrid[srcY]?.[srcX] ?? 0;
-        }
-        newGrid.push(row);
-      }
-    }
-    return newGrid;
-  };
+  const resampleGrid = (oldGrid) =>
+    resampleGrid2D(oldGrid, srcW, srcH, dstW, dstH, sampleDominantBlockColor);
 
   setGridSize(dstW, dstH);
   for (let fi = 0; fi < state.frames.length; fi++) {
@@ -447,8 +438,8 @@ export async function changeResolution(targetWidth, targetHeight = targetWidth) 
  * @param {number} [targetHeight]
  */
 export function resizeCanvasCrop(targetWidth, targetHeight = targetWidth) {
-  const dstW = Math.max(4, Math.min(MAX_GRID_DIM, Math.round(Number(targetWidth) || 32)));
-  const dstH = Math.max(4, Math.min(MAX_GRID_DIM, Math.round(Number(targetHeight) || dstW)));
+  const dstW = clampCanvasDimension(targetWidth, MAX_GRID_DIM, 32);
+  const dstH = clampCanvasDimension(targetHeight, MAX_GRID_DIM, dstW);
   const { w: curW, h: curH } = getGridDims();
   if (curW === dstW && curH === dstH) return;
 
@@ -465,31 +456,14 @@ export function resizeCanvasCrop(targetWidth, targetHeight = targetWidth) {
         ensureLayerTileGridDimensions(lObj);
         syncTilemapLayerToGrid(lObj);
       } else if (Array.isArray(lObj.grid)) {
-        const oldGrid = lObj.grid;
-        const newGrid = Array.from({ length: dstH }, (_, y) => {
-          const row = new Array(dstW).fill(0);
-          const srcRow = oldGrid[y];
-          if (Array.isArray(srcRow)) {
-            const copyW = Math.min(dstW, srcRow.length);
-            for (let x = 0; x < copyW; x++) row[x] = srcRow[x] ?? 0;
-          }
-          return row;
-        });
-        lObj.grid = newGrid;
+        lObj.grid = cropGrid2D(lObj.grid, dstW, dstH);
       }
     }
   }
 
   state.layers = state.frames[state.activeFrameIndex].layers;
   syncActiveLayerGrid();
-  if (state.selection && state.selection.size > 0) {
-    const kept = new Set();
-    for (const key of state.selection) {
-      const [sx, sy] = String(key).split(",").map(Number);
-      if (sx >= 0 && sx < dstW && sy >= 0 && sy < dstH) kept.add(key);
-    }
-    state.selection = kept.size > 0 ? kept : null;
-  }
+  state.selection = filterSelectionInBounds(state.selection, dstW, dstH);
   notify("tilemap:render");
   updateResolutionButtons(dstW, dstH);
   applyZoom(state.zoom || 1);

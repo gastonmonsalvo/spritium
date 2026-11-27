@@ -19,13 +19,21 @@ import {
   restoreProjectSnapshot,
   saveRecentProject,
 } from "./storage.js";
+import {
+  SPRITIUM_FILE_PICKER_TYPES,
+  isSpritiumFileName,
+  sanitizeSpritiumProjectName,
+  serializeSpritiumProject,
+  parseAndValidateSpritiumProject,
+} from "./projectCodecCore.js";
 
-const SPRITIUM_FILE_PICKER_TYPES = [
-  {
-    description: "Spritium Project (.spritium)",
-    accept: { "application/json": [".spritium"] },
-  },
-];
+export {
+  SPRITIUM_FILE_PICKER_TYPES,
+  isSpritiumFileName,
+  sanitizeSpritiumProjectName,
+  serializeSpritiumProject,
+  parseAndValidateSpritiumProject,
+} from "./projectCodecCore.js";
 
 async function writeProjectToHandle(handle, jsonText) {
   if (typeof handle.queryPermission === "function") {
@@ -52,7 +60,7 @@ async function writeProjectToHandle(handle, jsonText) {
 export async function saveProjectFile({ saveAs = false } = {}) {
   const payload = buildCurrentProjectSnapshot();
   await saveRecentProject(payload);
-  let jsonText = JSON.stringify(payload);
+  let jsonText = serializeSpritiumProject(payload);
 
   if (typeof window !== "undefined" && typeof window.showSaveFilePicker === "function") {
     let handle = saveAs ? null : getActiveTabFileHandle();
@@ -82,10 +90,10 @@ export async function saveProjectFile({ saveAs = false } = {}) {
         suggestedName: `${payload.name}.spritium`,
         types: SPRITIUM_FILE_PICKER_TYPES,
       });
-      const savedName = (picked.name || "").replace(/\.spritium$/i, "").trim() || payload.name;
+      const savedName = sanitizeSpritiumProjectName(picked.name, payload.name);
       if (savedName !== payload.name) {
         payload.name = savedName;
-        jsonText = JSON.stringify(payload);
+        jsonText = serializeSpritiumProject(payload);
         renameActiveDocTab(savedName);
         if (typeof document !== "undefined") {
           const assetEl = document.getElementById("assetName");
@@ -119,11 +127,11 @@ export async function saveProjectFile({ saveAs = false } = {}) {
       setStatus({ key: "log.project_save_cancelled" });
       return false;
     }
-    const clean = chosen.replace(/\.spritium$/i, "").trim() || payload.name;
+    const clean = sanitizeSpritiumProjectName(chosen, payload.name);
     downloadName = clean;
     if (clean !== payload.name) {
       payload.name = clean;
-      jsonText = JSON.stringify(payload);
+      jsonText = serializeSpritiumProject(payload);
       renameActiveDocTab(clean);
       if (typeof document !== "undefined") {
         const assetEl = document.getElementById("assetName");
@@ -183,31 +191,18 @@ export async function openProjectWithPicker() {
  */
 export async function loadProjectFile(file, { fileHandle = null } = {}) {
   if (!file) return;
-  if (!/\.spritium$/i.test(file.name)) {
+  if (!isSpritiumFileName(file.name)) {
     setStatus({ key: "log.project_bad_fmt" }, true);
     return;
   }
   try {
     const text = await file.text();
-    const data = JSON.parse(text);
-
-    if (!data || data.app !== "Spritium" || !Array.isArray(data.frames) || !data.gridSize) {
-      throw new Error("El archivo no tiene un formato .spritium válido.");
-    }
-
-    const resolvedName =
-      (data.name || file.name.replace(/\.spritium$/i, "") || "").trim() || "nuevo_proyecto";
-    data.name = resolvedName;
+    const { data, resolvedName, logParams } = parseAndValidateSpritiumProject(text, file.name);
 
     openNewDocTab(resolvedName);
     restoreProjectSnapshot(data, {
       key: "log.project_loaded",
-      params: {
-        name: file.name,
-        w: data.gridWidth || data.gridSize,
-        h: data.gridHeight || data.gridSize,
-        frames: data.frames.length,
-      },
+      params: logParams,
     });
     setActiveTabFileHandle(fileHandle);
     syncActiveTabSnapshot(resolvedName);

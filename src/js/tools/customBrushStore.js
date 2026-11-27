@@ -9,6 +9,12 @@ import { setStatus } from "../ui/status.js";
 import { setTool, setBrushSize } from "../ui/toolsUI.js";
 import { i18n } from "../i18n/I18nService.js";
 import {
+  CUSTOM_BRUSHES_KEY,
+  BUILTIN_BRUSH_PATTERNS,
+  normalizeCustomBrushesList,
+  findActiveCustomBrush,
+  toggleCustomBrushSelection,
+  toggleBrushColorModeValue,
   getBrushNativeSize,
   extractBrushFromGridSelection,
   removeCustomBrushFromList,
@@ -16,16 +22,7 @@ import {
   parseCustomBrushesPayload,
 } from "./customBrushCore.js";
 
-export { getBrushNativeSize };
-
-const CUSTOM_BRUSHES_KEY = "spritium_custom_brushes_v1";
-
-export const BUILTIN_BRUSH_PATTERNS = [
-  { id: "solid", labelKey: "brush.pat_solid", titleKey: "brush.pat_solid_title" },
-  { id: "checker", labelKey: "brush.pat_checker", titleKey: "brush.pat_checker_title" },
-  { id: "diag", labelKey: "brush.pat_diag", titleKey: "brush.pat_diag_title" },
-  { id: "dots", labelKey: "brush.pat_dots", titleKey: "brush.pat_dots_title" },
-];
+export { getBrushNativeSize, BUILTIN_BRUSH_PATTERNS };
 
 /**
  * Carga los pinceles personalizados desde localStorage en `state.customBrushes`.
@@ -34,7 +31,7 @@ export function loadUserBrushes() {
   try {
     const raw = localStorage.getItem(CUSTOM_BRUSHES_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
-    state.customBrushes = Array.isArray(parsed) ? parsed : [];
+    state.customBrushes = normalizeCustomBrushesList(parsed);
   } catch {
     state.customBrushes = [];
   }
@@ -55,8 +52,7 @@ export function saveUserBrushes() {
  * Devuelve el pincel personalizado activo o null si se usa un pincel estándar.
  */
 export function getActiveCustomBrush() {
-  if (!state.activeCustomBrushId) return null;
-  return (state.customBrushes || []).find((b) => b.id === state.activeCustomBrushId) || null;
+  return findActiveCustomBrush(state.customBrushes, state.activeCustomBrushId);
 }
 
 /**
@@ -77,13 +73,10 @@ export function setBrushPattern(patternId) {
  * @param {string} brushId
  */
 export function selectCustomBrush(brushId) {
-  if (state.activeCustomBrushId === brushId) {
-    state.activeCustomBrushId = null;
-  } else {
-    state.activeCustomBrushId = brushId;
-    state.activeBrushPattern = "solid";
-    state.customBrushMode = "color";
-  }
+  const next = toggleCustomBrushSelection(state.activeCustomBrushId, brushId);
+  state.activeCustomBrushId = next.activeCustomBrushId;
+  if (next.activeBrushPattern) state.activeBrushPattern = next.activeBrushPattern;
+  if (next.customBrushMode) state.customBrushMode = next.customBrushMode;
   const b = getActiveCustomBrush();
   if (b) {
     setBrushSize(getBrushNativeSize(b), false);
@@ -105,7 +98,7 @@ export function selectCustomBrush(brushId) {
  * Alterna el modo de color del pincel personalizado entre color original y tinta.
  */
 export function toggleCustomBrushColorMode() {
-  state.customBrushMode = state.customBrushMode === "color" ? "tint" : "color";
+  state.customBrushMode = toggleBrushColorModeValue(state.customBrushMode);
   notify("brushes:changed");
   setStatus(
     state.customBrushMode === "color"

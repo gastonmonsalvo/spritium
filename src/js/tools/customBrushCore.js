@@ -1,6 +1,59 @@
 /**
- * customBrushCore.js: Lógica pura de captura, normalización, serialización y parseo de pinceles personalizados.
+ * customBrushCore.js: Lógica pura de captura, normalización, selección, serialización y parseo de pinceles personalizados.
  */
+
+export const CUSTOM_BRUSHES_KEY = "spritium_custom_brushes_v1";
+
+export const BUILTIN_BRUSH_PATTERNS = [
+  { id: "solid", labelKey: "brush.pat_solid", titleKey: "brush.pat_solid_title" },
+  { id: "checker", labelKey: "brush.pat_checker", titleKey: "brush.pat_checker_title" },
+  { id: "diag", labelKey: "brush.pat_diag", titleKey: "brush.pat_diag_title" },
+  { id: "dots", labelKey: "brush.pat_dots", titleKey: "brush.pat_dots_title" },
+];
+
+/**
+ * Normaliza la lista de pinceles persistida.
+ * @param {any} parsed
+ * @returns {any[]}
+ */
+export function normalizeCustomBrushesList(parsed) {
+  return Array.isArray(parsed) ? parsed : [];
+}
+
+/**
+ * Busca el pincel personalizado activo por ID dentro de la lista.
+ * @param {Array<{ id: string }>} customBrushes
+ * @param {string | null | undefined} activeCustomBrushId
+ */
+export function findActiveCustomBrush(customBrushes, activeCustomBrushId) {
+  if (!activeCustomBrushId) return null;
+  return (customBrushes || []).find((b) => b.id === activeCustomBrushId) || null;
+}
+
+/**
+ * Alterna la selección de un pincel personalizado devolviendo el próximo estado de selección.
+ * @param {string | null | undefined} activeCustomBrushId
+ * @param {string} brushId
+ */
+export function toggleCustomBrushSelection(activeCustomBrushId, brushId) {
+  if (activeCustomBrushId === brushId) {
+    return { activeCustomBrushId: null };
+  }
+  return {
+    activeCustomBrushId: brushId,
+    activeBrushPattern: "solid",
+    customBrushMode: "color",
+  };
+}
+
+/**
+ * Alterna el modo de color del pincel personalizado entre `"color"` y `"tint"`.
+ * @param {string} currentMode
+ * @returns {"color" | "tint"}
+ */
+export function toggleBrushColorModeValue(currentMode) {
+  return currentMode === "color" ? "tint" : "color";
+}
 
 /**
  * Calcula el tamaño nativo 1:1 en px del pincel personalizado.
