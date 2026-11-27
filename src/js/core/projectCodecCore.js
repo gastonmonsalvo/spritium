@@ -27,7 +27,7 @@ export function isSpritiumFileName(fileName) {
  * @returns {string}
  */
 export function sanitizeSpritiumProjectName(rawName, fallback = "nuevo_proyecto") {
-  const clean = String(rawName || "").replace(/\.spritium$/i, "").trim();
+  const clean = String(rawName || "").trim().replace(/\.spritium$/i, "").trim();
   return clean || fallback;
 }
 

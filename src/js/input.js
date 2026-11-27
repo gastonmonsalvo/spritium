@@ -19,71 +19,58 @@ import { getToolCursorCss, setStatus, applySymmetryAxisFromCanvasPoint, syncSymm
 import { highlightCurrentSwatch, syncCanvasColorsToPalette } from "./workspace/paletteManager.js";
 import { closeCanvasContextMenu, openCanvasContextMenu } from "./ui/canvasContextMenu.js";
 import { getActiveFocusZone, performUndo, performRedo, setupKeyboardShortcuts } from "./keyboardShortcuts.js";
+import {
+  REGION_TOOLS,
+  READ_ONLY_TOOLS,
+  SELECTION_CTX_TOOLS,
+  applyCustomGridConstraintsToPoint,
+  shouldDragSymmetryAxis,
+  findNearestRulerGuide,
+  computePinchMetrics,
+  computePinchZoomAndScroll,
+  computeGuideDragUpdate,
+} from "./canvas/pointerGestureCore.js";
 
 export { performUndo, performRedo, setupKeyboardShortcuts };
 
-const REGION_TOOLS = new Set(["bucket", "fill", "backgroundEraser", "magicSelect"]);
-const READ_ONLY_TOOLS = new Set(["select", "ellipseSelect", "triangleSelect", "lasso", "magicSelect", "eyedropper", "zoom", "pan"]);
-const SELECTION_CTX_TOOLS = new Set(["select", "ellipseSelect", "triangleSelect", "lasso", "magicSelect", "move"]);
-const ALT_SELECTION_TOOLS = new Set(["select", "ellipseSelect", "triangleSelect", "lasso", "magicSelect", "move"]);
-const SNAP_GRID_TOOLS = new Set(["select", "ellipseSelect", "triangleSelect", "rect", "circle", "triangle", "line", "move"]);
-const PAINT_LOCK_TOOLS = new Set(["pencil", "eraser", "bucket", "spray", "blur", "jumble", "noise"]);
-
 function applyCustomGridConstraints(x, y, ptr, phase) {
-  const cg = state.customGrid;
-  if (!cg?.enabled) return { x, y };
-  const cw = Math.max(2, Math.round(Number(cg.w) || 32));
-  const ch = Math.max(2, Math.round(Number(cg.h) || 32));
   const { w: gw, h: gh } = getGridDims();
-
-  if (cg.lockCell && PAINT_LOCK_TOOLS.has(state.currentTool)) {
-    if (phase === "down") {
-      const cx = Math.floor(x / cw) * cw;
-      const cy = Math.floor(y / ch) * ch;
-      ptr.lockedCell = { minX: cx, minY: cy, maxX: Math.min(gw - 1, cx + cw - 1), maxY: Math.min(gh - 1, cy + ch - 1) };
-    }
-    if (ptr.lockedCell && (phase === "down" || phase === "move" || phase === "up")) {
-      return {
-        x: Math.max(ptr.lockedCell.minX, Math.min(ptr.lockedCell.maxX, x)),
-        y: Math.max(ptr.lockedCell.minY, Math.min(ptr.lockedCell.maxY, y)),
-      };
-    }
-  }
-
-  if (cg.snap && SNAP_GRID_TOOLS.has(state.currentTool)) {
-    return {
-      x: Math.max(0, Math.min(gw, Math.round(x / cw) * cw)),
-      y: Math.max(0, Math.min(gh, Math.round(y / ch) * ch)),
-    };
-  }
-  return { x, y };
+  const res = applyCustomGridConstraintsToPoint({
+    x,
+    y,
+    customGrid: state.customGrid,
+    currentTool: state.currentTool,
+    gridW: gw,
+    gridH: gh,
+    lockedCell: ptr.lockedCell || null,
+    phase,
+  });
+  ptr.lockedCell = res.lockedCell;
+  return { x: res.x, y: res.y };
 }
 
 function wantsSymmetryAxisDrag(e) {
-  if (!isSymmetryActive()) return false;
-  if (state.isMovingSymmetryAxis) return true;
-  return Boolean(e?.altKey && !e?.ctrlKey && !e?.shiftKey && !ALT_SELECTION_TOOLS.has(state.currentTool));
+  return shouldDragSymmetryAxis({
+    symmetryActive: isSymmetryActive(),
+    isMovingSymmetryAxis: state.isMovingSymmetryAxis,
+    altKey: e?.altKey,
+    ctrlKey: e?.ctrlKey,
+    shiftKey: e?.shiftKey,
+    currentTool: state.currentTool,
+  });
 }
 
 function findRulerGuideHit(e, canvas) {
-  const guides = state.rulerGuides;
-  if (!Array.isArray(guides) || !guides.length || !canvas) return null;
+  if (!canvas) return null;
   const { rawX, rawY } = getFloatGridCoordinates(e, canvas);
   const { w } = getGridDims();
-  const cellPx = Math.max(1, (canvas.clientWidth || w) / Math.max(1, w));
-  const tol = Math.max(0.35, 8 / cellPx);
-
-  let bestIndex = -1;
-  let bestDist = Infinity;
-  for (let i = 0; i < guides.length; i++) {
-    const g = guides[i];
-    const dist = g.axis === "v" ? Math.abs(rawX - g.pos) : Math.abs(rawY - g.pos);
-    if (dist <= tol && dist < bestDist) {
-      bestDist = dist;
-      bestIndex = i;
-    }
-  }
-  return bestIndex !== -1 ? { index: bestIndex, guide: guides[bestIndex] } : null;
+  return findNearestRulerGuide({
+    rulerGuides: state.rulerGuides,
+    rawX,
+    rawY,
+    gridW: w,
+    canvasClientWidth: canvas.clientWidth || w,
+  });
 }
 
 function wantsRegionPreview() {
@@ -406,11 +393,12 @@ export function setupMouseEvents(canvas) {
         ptr.activeStrategy = null;
         const pts = [...touchPointers.values()];
         const container = document.getElementById("canvasContainer");
+        const { dist, midX, midY } = computePinchMetrics(pts[0], pts[1]);
         pinchState = {
-          startDist: Math.max(10, Math.hypot(pts[1].clientX - pts[0].clientX, pts[1].clientY - pts[0].clientY)),
+          startDist: dist,
           startZoom: state.zoom || 1,
-          midX: (pts[0].clientX + pts[1].clientX) / 2,
-          midY: (pts[0].clientY + pts[1].clientY) / 2,
+          midX,
+          midY,
           scrollLeft: container?.scrollLeft || 0,
           scrollTop: container?.scrollTop || 0,
         };
@@ -449,14 +437,12 @@ export function setupMouseEvents(canvas) {
       touchPointers.set(e.pointerId, { clientX: e.clientX, clientY: e.clientY });
       if (pinchState && touchPointers.size === 2) {
         const pts = [...touchPointers.values()];
-        const dist = Math.max(10, Math.hypot(pts[1].clientX - pts[0].clientX, pts[1].clientY - pts[0].clientY));
-        const midX = (pts[0].clientX + pts[1].clientX) / 2;
-        const midY = (pts[0].clientY + pts[1].clientY) / 2;
-        applyZoom(pinchState.startZoom * (dist / pinchState.startDist));
+        const { zoom, scrollLeft, scrollTop } = computePinchZoomAndScroll({ pinchState, p0: pts[0], p1: pts[1] });
+        applyZoom(zoom);
         const container = document.getElementById("canvasContainer");
         if (container) {
-          container.scrollLeft = pinchState.scrollLeft - (midX - pinchState.midX);
-          container.scrollTop = pinchState.scrollTop - (midY - pinchState.midY);
+          container.scrollLeft = scrollLeft;
+          container.scrollTop = scrollTop;
         }
         return;
       }
@@ -471,11 +457,9 @@ export function setupMouseEvents(canvas) {
       const { rawX, rawY } = getFloatGridCoordinates(e, canvas);
       const { w, h } = getGridDims();
       const drag = state.activeGuideDrag;
-      const raw = drag.axis === "h" ? rawY : rawX;
-      const limit = drag.axis === "h" ? h : w;
-      const snapped = e.altKey ? Math.round(raw * 2) / 2 : Math.round(raw);
-      drag.pos = Math.max(0, Math.min(limit, snapped));
-      drag.valid = raw >= 0 && raw <= limit;
+      const upd = computeGuideDragUpdate({ rawX, rawY, axis: drag.axis, gridW: w, gridH: h, altKey: e.altKey });
+      drag.pos = upd.pos;
+      drag.valid = upd.valid;
       if (drag.editingIndex != null && drag.valid && state.rulerGuides?.[drag.editingIndex]) {
         state.rulerGuides[drag.editingIndex].pos = drag.pos;
       }

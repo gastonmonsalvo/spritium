@@ -80,6 +80,26 @@ function drawOnionSkinOverlays(targetCtx, drawLayersStack, baseW, baseH) {
 }
 
 
+import {
+  computeCanvasBasePx,
+  computeTiledDimensions,
+  computeFloatGridCoords,
+  computeGridCoords,
+  computeFitZoom,
+  clampZoomFactor,
+  computeRelativePointer,
+  computeZoomScrollAdjustment,
+} from "./viewportMathCore.js";
+
+export {
+  computeCanvasBasePx,
+  computeTiledDimensions,
+  computeFloatGridCoords,
+  computeGridCoords,
+  computeFitZoom,
+  clampZoomFactor,
+} from "./viewportMathCore.js";
+
 // --- DIMENSIONES, INICIALIZACIÓN Y CONTRASTE ADAPTATIVO ---
 /**
  * Calcula las dimensiones base del lienzo en píxeles de pantalla y el tamaño de celda.
@@ -87,15 +107,7 @@ function drawOnionSkinOverlays(targetCtx, drawLayersStack, baseW, baseH) {
  */
 export function getCanvasBasePx() {
   const { w, h } = getGridDims();
-  const maxDim = Math.max(w, h);
-  const cellSize = Math.max(1, Math.round(CANVAS_PX / maxDim));
-  return {
-    w,
-    h,
-    cellSize,
-    baseW: w * cellSize,
-    baseH: h * cellSize,
-  };
+  return computeCanvasBasePx(w, h, CANVAS_PX);
 }
 
 
@@ -104,15 +116,7 @@ export function getCanvasBasePx() {
  * @returns {{tilesX: number, tilesY: number, centerTx: number, centerTy: number}}
  */
 export function getTiledDimensions() {
-  const mode = state.tiledMode || "none";
-  const tilesX = mode === "x" || mode === "both" ? 3 : 1;
-  const tilesY = mode === "y" || mode === "both" ? 3 : 1;
-  return {
-    tilesX,
-    tilesY,
-    centerTx: tilesX === 3 ? 1 : 0,
-    centerTy: tilesY === 3 ? 1 : 0,
-  };
+  return computeTiledDimensions(state.tiledMode || "none");
 }
 
 let layerBufferCanvas = null;
@@ -326,13 +330,16 @@ export function renderAll() {
  */
 export function getFloatGridCoordinates(e, canvasElement) {
   const rect = canvasElement.getBoundingClientRect();
-  const { cellSize, baseW, baseH } = getCanvasBasePx();
-  const { tilesX, tilesY, centerTx, centerTy } = getTiledDimensions();
-  const scaleX = (baseW * tilesX) / rect.width;
-  const scaleY = (baseH * tilesY) / rect.height;
-  const rawX = (e.clientX - rect.left) * scaleX - centerTx * baseW;
-  const rawY = (e.clientY - rect.top) * scaleY - centerTy * baseH;
-  return { rawX: rawX / cellSize, rawY: rawY / cellSize };
+  const { w, h } = getGridDims();
+  return computeFloatGridCoords({
+    clientX: e.clientX,
+    clientY: e.clientY,
+    rect,
+    w,
+    h,
+    canvasPx: CANVAS_PX,
+    tiledMode: state.tiledMode || "none",
+  });
 }
 
 
@@ -345,34 +352,23 @@ export function getFloatGridCoordinates(e, canvasElement) {
  */
 export function getGridCoordinates(e, canvasElement, { unclampedTiled = false, unclamped = false } = {}) {
   const rect = canvasElement.getBoundingClientRect();
-  const { w, h, cellSize, baseW, baseH } = getCanvasBasePx();
-  const { tilesX, tilesY } = getTiledDimensions();
-  const scaleX = (baseW * tilesX) / rect.width;
-  const scaleY = (baseH * tilesY) / rect.height;
-
-  const rawX = (e.clientX - rect.left) * scaleX;
-  const rawY = (e.clientY - rect.top) * scaleY;
-
-  const bSize = Math.max(1, Math.round(Number(state.brushSize) || 1));
-  const useEvenCenter = (state.currentTool === "pencil" || state.currentTool === "eraser") && !state.activeCustomBrushId && bSize % 2 === 0;
-  const x = useEvenCenter ? Math.round(rawX / cellSize) - 1 : Math.floor(rawX / cellSize);
-  const y = useEvenCenter ? Math.round(rawY / cellSize) - 1 : Math.floor(rawY / cellSize);
-
-  const tiledX = state.tiledMode === "x" || state.tiledMode === "both";
-  const tiledY = state.tiledMode === "y" || state.tiledMode === "both";
-  const maxX = w * tilesX - 1;
-  const maxY = h * tilesY - 1;
-
-  return {
-    x: unclamped || (tiledX && unclampedTiled) ? x : Math.max(0, Math.min(maxX, x)),
-    y: unclamped || (tiledY && unclampedTiled) ? y : Math.max(0, Math.min(maxY, y)),
-  };
+  const { w, h } = getGridDims();
+  return computeGridCoords({
+    clientX: e.clientX,
+    clientY: e.clientY,
+    rect,
+    w,
+    h,
+    canvasPx: CANVAS_PX,
+    tiledMode: state.tiledMode || "none",
+    brushSize: state.brushSize,
+    currentTool: state.currentTool,
+    activeCustomBrushId: state.activeCustomBrushId,
+    unclampedTiled,
+    unclamped,
+  });
 }
 
-/**
- * Aplica el nivel de zoom (50% a 800%), ajusta el tamaño del canvas y actualiza reglas.
- * @param {number} newZoom
- */
 /**
  * Ajusta el zoom del lienzo para que entre completo y centrado dentro del contenedor visible.
  */
@@ -380,10 +376,7 @@ export function fitZoomToViewport() {
   const container = document.getElementById("canvasContainer");
   if (!container || container.clientWidth <= 0 || container.clientHeight <= 0) return;
   const { baseW, baseH } = getCanvasBasePx();
-  const availW = Math.max(96, container.clientWidth - 40);
-  const availH = Math.max(96, container.clientHeight - 40);
-  const targetZoom = Math.min(availW / baseW, availH / baseH);
-  applyZoom(Math.max(0.25, Math.min(4, targetZoom)));
+  applyZoom(computeFitZoom({ viewportW: container.clientWidth, viewportH: container.clientHeight, baseW, baseH }));
 }
 
 let lastPointerClient = null;
@@ -421,18 +414,21 @@ export function zoomAtClientPoint(newZoom, clientX = null, clientY = null) {
     return;
   }
   const prevZoom = state.zoom || 1;
-  const rectBefore = canvas.getBoundingClientRect();
-  const relX = rectBefore.width > 0 ? (clientX - rectBefore.left) / rectBefore.width : 0.5;
-  const relY = rectBefore.height > 0 ? (clientY - rectBefore.top) / rectBefore.height : 0.5;
+  const { relX, relY } = computeRelativePointer(clientX, clientY, canvas.getBoundingClientRect());
   applyZoom(newZoom);
   if (state.zoom !== prevZoom) {
-    const rectAfter = canvas.getBoundingClientRect();
-    const targetScreenX = rectAfter.left + relX * rectAfter.width;
-    const targetScreenY = rectAfter.top + relY * rectAfter.height;
-    container.scrollLeft += targetScreenX - clientX;
-    container.scrollTop += targetScreenY - clientY;
-    if (rectAfter.width <= cRect.width) container.scrollLeft = 0;
-    if (rectAfter.height <= cRect.height) container.scrollTop = 0;
+    const adj = computeZoomScrollAdjustment({
+      clientX,
+      clientY,
+      relX,
+      relY,
+      rectAfter: canvas.getBoundingClientRect(),
+      containerRect: cRect,
+    });
+    container.scrollLeft += adj.deltaX;
+    container.scrollTop += adj.deltaY;
+    if (adj.resetX) container.scrollLeft = 0;
+    if (adj.resetY) container.scrollTop = 0;
   }
 }
 
@@ -446,7 +442,7 @@ export function zoomAtLastPointer(newZoom) {
  * @param {number} newZoom
  */
 export function applyZoom(newZoom) {
-  state.zoom = Math.max(0.25, Math.min(16, Number(Number(newZoom).toFixed(2))));
+  state.zoom = clampZoomFactor(newZoom);
 
   if (typeof document === "undefined") return;
   const canvas = document.getElementById("paintCanvas");
