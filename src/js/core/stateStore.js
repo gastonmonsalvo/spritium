@@ -141,7 +141,8 @@ export const state = {
   customBrushMode: "color", // "color" | "tint"
   customBrushes: [],
   lineMode: "straight", // "straight" | "curve"
-  lineStyle: "solid", // "solid" | "dotted" | "dashed" | "dashdot"
+  /** @type {"solid" | "dotted" | "dashed" | "dashdot"} */
+  lineStyle: "solid",
   curveControlPoints: 1, // 1 | 2 | 3 puntos de curvatura
   fillPolygons: true,
   noiseBrushMode: "monochrome", // "monochrome" | "rgb" | "grayscale"

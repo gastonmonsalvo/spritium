@@ -169,8 +169,8 @@ export function setNoiseBrushMode(mode) {
 /** Define el patrón de trazo para líneas.
  * @param {string} style */
 export function setLineStyle(style) {
-  const valid = new Set(["solid", "dotted", "dashed", "dashdot"]);
-  state.lineStyle = valid.has(style) ? style : "solid";
+  state.lineStyle =
+    style === "dotted" || style === "dashed" || style === "dashdot" ? style : "solid";
   updateToolOptionsUI(state.currentTool);
   const labels = {
     solid: "Sólida",
