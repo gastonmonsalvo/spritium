@@ -141,7 +141,8 @@ export const state = {
   customBrushMode: "color", // "color" | "tint"
   customBrushes: [],
   lineMode: "straight", // "straight" | "curve"
-  lineStyle: "solid", // "solid" | "dotted" | "dashed" | "dashdot"
+  /** @type {"solid" | "dotted" | "dashed" | "dashdot"} */
+  lineStyle: "solid",
   curveControlPoints: 1, // 1 | 2 | 3 puntos de curvatura
   fillPolygons: true,
   noiseBrushMode: "monochrome", // "monochrome" | "rgb" | "grayscale"
@@ -197,6 +198,29 @@ export const state = {
     opacity: 0.45,
     snap: false,
     lockCell: false,
+  },
+  centerGuidesConfig: {
+    color: "#ef4444",
+    autoColor: true,
+    thickness: 1,
+    opacity: 0.45,
+    oddHalfLine: false,
+  },
+  guidesOverlayConfig: {
+    autoColor: true,
+    measureColor: "#f59e0b",
+    resizeColor: "#38bdf8",
+    thickness: 1.5,
+  },
+  baseGridConfig: {
+    mode: "adaptive",
+    stepX: 8,
+    stepY: 8,
+    checkerContrast: 14,
+  },
+  rulerConfig: {
+    mode: "auto",
+    step: 8,
   },
   showPixelCursor: false,
   pixelCursorConfig: {

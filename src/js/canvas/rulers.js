@@ -4,14 +4,9 @@
  */
 
 import { CANVAS_PX, state, getGridDims } from "../core/state.js";
+import { computeRulerMetrics } from "./rulersCore.js";
 
-function getTickStep(gridSize, cellPx) {
-  const idealStep = 48 / Math.max(0.5, cellPx);
-  const candidates = [1, 2, 4, 8, 16, 32, 64];
-  let step = candidates.find((c) => c >= idealStep) || 64;
-  if (gridSize <= 16) step = Math.min(step, 4);
-  return step;
-}
+export { getTickStep, resolveRulerSteps, computeRulerMetrics } from "./rulersCore.js";
 
 /**
  * Dibuja las reglas superior e izquierda alineadas con el tamaño visual actual del canvas.
@@ -29,22 +24,26 @@ export function renderRulers() {
   if (!state.showRulers) return;
 
   const { w, h } = getGridDims();
-  const maxDim = Math.max(w, h);
-  const zoom = state.zoom || 1;
-  const baseCell = Math.max(1, Math.round(CANVAS_PX / maxDim));
-  const cellPx = baseCell * zoom;
-  const baseDisplayW = Math.round(w * baseCell * zoom);
-  const baseDisplayH = Math.round(h * baseCell * zoom);
-
-  const mode = state.tiledMode || "none";
-  const tilesX = mode === "x" || mode === "both" ? 3 : 1;
-  const tilesY = mode === "y" || mode === "both" ? 3 : 1;
-  const centerTx = tilesX > 1 ? 1 : 0;
-  const centerTy = tilesY > 1 ? 1 : 0;
-  const displayW = baseDisplayW * tilesX;
-  const displayH = baseDisplayH * tilesY;
-  const stepX = getTickStep(w, cellPx);
-  const stepY = getTickStep(h, cellPx);
+  const {
+    cellPx,
+    tilesX,
+    tilesY,
+    centerTx,
+    centerTy,
+    displayW,
+    displayH,
+    stepX,
+    labelStepX,
+    stepY,
+    labelStepY,
+  } = computeRulerMetrics({
+    w,
+    h,
+    zoom: state.zoom || 1,
+    canvasPx: CANVAS_PX,
+    tiledMode: state.tiledMode || "none",
+    rulerConfig: state.rulerConfig,
+  });
   const thickness = 20;
 
   if (topCanvas.width !== displayW || topCanvas.height !== thickness) {
@@ -104,17 +103,18 @@ export function renderRulers() {
   for (let i = 0; i <= totalCols; i++) {
     const localI = i % w;
     const isMajor = localI % stepX === 0;
+    const isLabel = localI % labelStepX === 0;
     const isMinor = !isMajor && stepX >= 4 && localI % (stepX / 2) === 0;
     if (!isMajor && !isMinor) continue;
 
     const pos = Math.floor(i * cellPx) + 0.5;
-    const tickLen = isMajor ? 8 : 4;
+    const tickLen = isLabel ? 8 : isMajor ? 6 : 4;
 
     tCtx.beginPath();
     tCtx.moveTo(pos, thickness);
     tCtx.lineTo(pos, thickness - tickLen);
     tCtx.stroke();
-    if (isMajor && i < totalCols) {
+    if (isLabel && i < totalCols) {
       tCtx.fillText(String(localI), pos + 2, 2);
     }
   }
@@ -122,17 +122,18 @@ export function renderRulers() {
   for (let i = 0; i <= totalRows; i++) {
     const localI = i % h;
     const isMajor = localI % stepY === 0;
+    const isLabel = localI % labelStepY === 0;
     const isMinor = !isMajor && stepY >= 4 && localI % (stepY / 2) === 0;
     if (!isMajor && !isMinor) continue;
 
     const pos = Math.floor(i * cellPx) + 0.5;
-    const tickLen = isMajor ? 8 : 4;
+    const tickLen = isLabel ? 8 : isMajor ? 6 : 4;
 
     lCtx.beginPath();
     lCtx.moveTo(thickness, pos);
     lCtx.lineTo(thickness - tickLen, pos);
     lCtx.stroke();
-    if (isMajor && i < totalRows) {
+    if (isLabel && i < totalRows) {
       lCtx.save();
       lCtx.translate(2, pos + 2);
       lCtx.fillText(String(localI), 0, 0);

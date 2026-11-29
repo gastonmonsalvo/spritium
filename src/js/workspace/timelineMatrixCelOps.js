@@ -2,9 +2,8 @@
  * timelineMatrixCelOps.js: Celdas de la matriz Capas × Frames (selección, menú contextual y drag & drop).
  */
 
-import { state, pushState, cloneGrid, createEmptyGrid, getGridDims } from "../core/state.js";
+import { state, pushState, cloneGrid, createEmptyGrid, getGridDims, notify } from "../core/state.js";
 import { renderAll } from "../canvas/canvas.js";
-import { setStatus } from "../ui/status.js";
 import { selectFrame, syncActiveFrame } from "./frames.js";
 import { renderLayersUI, syncActiveLayerGrid } from "./layers.js";
 import { reconcileLayerTilemap } from "./tilemap.js";
@@ -82,7 +81,7 @@ function applyBatchCelDrop(srcDrag, f, l, isCopy, onRefresh) {
   syncActiveLayerGrid();
   renderAll();
   onRefresh();
-  setStatus({ key: isCopy ? "log.cels_copied" : "log.cels_moved", params: { count: applied } });
+  notify("status:show", { message: { key: isCopy ? "log.cels_copied" : "log.cels_moved", params: { count: applied } } });
 }
 
 function applySingleCelDrop(srcDrag, f, l, isCopy, onRefresh) {
@@ -102,7 +101,7 @@ function applySingleCelDrop(srcDrag, f, l, isCopy, onRefresh) {
   syncActiveLayerGrid();
   renderAll();
   onRefresh();
-  setStatus({ key: isCopy ? "log.cel_copied_frame" : "log.cel_moved_frame", params: { f: f + 1 } });
+  notify("status:show", { message: { key: isCopy ? "log.cel_copied_frame" : "log.cel_moved_frame", params: { f: f + 1 } } });
 }
 
 function handleCelClick(e, f, l, onRefresh) {
@@ -124,7 +123,7 @@ function handleCelClick(e, f, l, onRefresh) {
   renderLayersUI();
   onRefresh();
   if (selectedCels.size > 1) {
-    setStatus({ key: "log.cels_selected", params: { count: selectedCels.size } });
+    notify("status:show", { message: { key: "log.cels_selected", params: { count: selectedCels.size } } });
   }
 }
 

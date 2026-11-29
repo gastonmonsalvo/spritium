@@ -44,19 +44,20 @@ import {
 import { syncCanvasColorsToPalette } from "./workspace/paletteManager.js";
 import { saveProjectFile, saveProjectFileAs, openProjectWithPicker } from "./core/projectIO.js";
 import { openImportModal } from "./workspace/importOptionsController.js";
+import {
+  CLOSE_MODAL_IDS,
+  advanceWin98Sequence,
+  resolveShortcutAction,
+} from "./core/shortcutResolverCore.js";
 
-const CLOSE_MODAL_IDS = [
-  "helpModal", "preferencesModal", "languageModal", "aboutModal",
-  "tilemapModal", "tilemapImportModal", "newDocModal", "importOptionsModal", "recoveryModal",
-  "tagModal", "newPaletteModal", "folderBrowserModal", "exportScaleModal", "customResModal", "noiseFilterModal", "normalMapModal",
-];
-
-const SINGLE_KEY_TOOL_MAP = {
-  s: "select", q: "lasso", w: "magicSelect", b: "pencil", l: "line",
-  r: "rect", c: "circle", u: "triangle", n: "polygon", o: "contour",
-  m: "move", h: "pan", z: "zoom",
-  k: "shading", i: "eyedropper", f: "bucket", t: "bucket", e: "eraser", d: "backgroundEraser",
-};
+export {
+  CLOSE_MODAL_IDS,
+  SINGLE_KEY_TOOL_MAP,
+  ZOOM_KEY_PRESETS,
+  WIN98_CODE_SEQUENCE,
+  advanceWin98Sequence,
+  resolveShortcutAction,
+} from "./core/shortcutResolverCore.js";
 
 let activeFocusZone = "canvas";
 
@@ -90,78 +91,17 @@ function setFocusZone(zone) {
   document.getElementById("frames-list")?.classList.toggle("frames-focused", zone === "frames");
 }
 
-function tryCloseOpenModal(e) {
-  if (e.key !== "Escape") return false;
-  if (document.getElementById("rgbaPickerPopover")?.classList.contains("open")) return true;
+function findOpenModalId() {
   for (const id of CLOSE_MODAL_IDS) {
-    const modal = document.getElementById(id);
-    if (modal?.classList.contains("open")) {
-      e.preventDefault();
-      modal.classList.remove("open");
-      return true;
-    }
+    if (document.getElementById(id)?.classList.contains("open")) return id;
   }
-  return false;
+  return null;
 }
 
-function handleSpecialKeyAndModes(e) {
-  if (e.key === "F2") {
-    e.preventDefault();
-    if (!(activeFocusZone === "frames" && renameActiveTagInline())) renameActiveLayerInline();
-    return true;
-  }
-  if (e.key === "F1" || (e.key === "?" && !e.ctrlKey && !e.metaKey)) {
-    e.preventDefault();
-    document.getElementById("helpModal")?.classList.add("open");
-    return true;
-  }
-  if (tryCloseOpenModal(e)) return true;
-  if (e.key === "Enter" && TOOL_STRATEGIES.line?.isBending?.()) {
-    e.preventDefault(); e.stopPropagation(); TOOL_STRATEGIES.line.commitBend(); return true;
-  }
-  if (e.key === "Escape" && TOOL_STRATEGIES.line?.isBending?.()) {
-    e.preventDefault(); e.stopPropagation(); TOOL_STRATEGIES.line.cancelBend(); return true;
-  }
-  if (e.key === "Enter" && TOOL_STRATEGIES.polygon?.hasPendingSession?.()) {
-    e.preventDefault();
-    e.stopPropagation();
-    if (TOOL_STRATEGIES.polygon.commitPolygon()) {
-      if (state.layers?.[state.activeLayerIndex]?.type === "tilemap") reconcileActiveTilemapLayer();
-      syncCanvasColorsToPalette();
-    }
-    return true;
-  }
-  if (e.key === "Escape" && TOOL_STRATEGIES.polygon?.hasPendingSession?.()) {
-    e.preventDefault(); e.stopPropagation(); TOOL_STRATEGIES.polygon.cancelPolygon(); return true;
-  }
-  if ((e.key === "Backspace" || e.key === "Delete") && TOOL_STRATEGIES.polygon?.hasPendingSession?.()) {
-    e.preventDefault(); e.stopPropagation(); TOOL_STRATEGIES.polygon.undoLastVertex(); return true;
-  }
-  if (e.key === "Enter" && state.freeTransform) {
-    e.preventDefault(); e.stopPropagation(); commitFreeTransform(); return true;
-  }
-  if (e.key === "Escape" && state.freeTransform) {
-    e.preventDefault(); e.stopPropagation(); cancelFreeTransform(); return true;
-  }
-  if (e.key === "Escape" || (e.ctrlKey && e.key.toLowerCase() === "d")) {
-    if (state.selection) {
-      e.preventDefault();
-      state.selection = null;
-      state.floatingSelection = null;
-      renderAll();
-      setStatus({ key: "log.sel_cancelled" });
-    }
-    return true;
-  }
-  return false;
-}
-
-function handleDeleteKey(e) {
-  if (e.key !== "Delete" && e.key !== "Backspace") return false;
-  e.preventDefault();
-  if (activeFocusZone === "frames") { deleteActiveFrame(); return true; }
-  if (activeFocusZone === "layers") { deleteActiveLayer(); return true; }
-  if (isActiveLayerLocked()) { setStatus({ key: "log.layer_locked" }, true); return true; }
+function handleDeleteContext() {
+  if (activeFocusZone === "frames") { deleteActiveFrame(); return; }
+  if (activeFocusZone === "layers") { deleteActiveLayer(); return; }
+  if (isActiveLayerLocked()) { setStatus({ key: "log.layer_locked" }, true); return; }
   if (state.selection) {
     pushLayerState();
     if (clearSelection()) { reconcileActiveTilemapLayer(); renderAll(); setStatus({ key: "log.sel_cleared" }, false, "pixel"); }
@@ -175,103 +115,102 @@ function handleDeleteKey(e) {
     renderAll();
     setStatus({ key: "log.base_layer_cleared" }, false, "pixel");
   }
-  return true;
 }
 
-function handleModifierShortcuts(e, key, isMod) {
-  if (e.altKey && e.shiftKey && !isMod && key === "s") { e.preventDefault(); e.stopPropagation(); saveProjectFileAs(); return true; }
-  if (e.altKey && !e.shiftKey && !isMod && key === "s") { e.preventDefault(); e.stopPropagation(); saveProjectFile(); return true; }
-  if (e.altKey && !isMod && key === "t") { e.preventDefault(); e.stopPropagation(); toggleTilesetPanel(); return true; }
-  if ((isMod && key === "t") || (e.shiftKey && key === "t" && !isMod)) { e.preventDefault(); e.stopPropagation(); startFreeTransform(); return true; }
-  if (isMod && key === "o") { e.preventDefault(); e.stopPropagation(); openProjectWithPicker(); return true; }
-  if (isMod && key === "z") { e.preventDefault(); performUndo(); return true; }
-  if (isMod && key === "y") { e.preventDefault(); performRedo(); return true; }
-  if (e.altKey && !isMod && key === "n") {
-    e.preventDefault();
-    if (activeFocusZone === "layers") addNewLayer();
-    else if (activeFocusZone === "frames") addFrame({ duplicate: false });
-    else { e.stopPropagation(); getRegisteredAction("openNewDocModal")?.() ?? document.getElementById("newDocModal")?.classList.add("open"); }
-    return true;
+function dispatchShortcutAction(resolved, e) {
+  if (!resolved) return;
+  if (resolved.preventDefault) e.preventDefault();
+  if (resolved.stopPropagation) e.stopPropagation();
+
+  switch (resolved.action) {
+    case "noop": break;
+    case "renameInline":
+      if (!(activeFocusZone === "frames" && renameActiveTagInline())) renameActiveLayerInline();
+      break;
+    case "openHelpModal": document.getElementById("helpModal")?.classList.add("open"); break;
+    case "closeModal": document.getElementById(resolved.arg)?.classList.remove("open"); break;
+    case "commitLineBend": TOOL_STRATEGIES.line.commitBend(); break;
+    case "cancelLineBend": TOOL_STRATEGIES.line.cancelBend(); break;
+    case "commitPolygon":
+      if (TOOL_STRATEGIES.polygon.commitPolygon()) {
+        if (state.layers?.[state.activeLayerIndex]?.type === "tilemap") reconcileActiveTilemapLayer();
+        syncCanvasColorsToPalette();
+      }
+      break;
+    case "cancelPolygon": TOOL_STRATEGIES.polygon.cancelPolygon(); break;
+    case "undoPolygonVertex": TOOL_STRATEGIES.polygon.undoLastVertex(); break;
+    case "commitFreeTransform": commitFreeTransform(); break;
+    case "cancelFreeTransform": cancelFreeTransform(); break;
+    case "cancelSelection":
+      state.selection = null;
+      state.floatingSelection = null;
+      renderAll();
+      setStatus({ key: "log.sel_cancelled" });
+      break;
+    case "deleteContext": handleDeleteContext(); break;
+    case "saveProjectAs": saveProjectFileAs(); break;
+    case "saveProject": saveProjectFile(); break;
+    case "toggleTilesetPanel": toggleTilesetPanel(); break;
+    case "startFreeTransform": startFreeTransform(); break;
+    case "openProject": openProjectWithPicker(); break;
+    case "undo": performUndo(); break;
+    case "redo": performRedo(); break;
+    case "altNew":
+      if (activeFocusZone === "layers") addNewLayer();
+      else if (activeFocusZone === "frames") addFrame({ duplicate: false });
+      else getRegisteredAction("openNewDocModal")?.() ?? document.getElementById("newDocModal")?.classList.add("open");
+      break;
+    case "duplicateLayer": duplicateActiveLayer(); break;
+    case "duplicateFrame": addFrame({ duplicate: true }); break;
+    case "selectAll": selectAll(); renderAll(); setStatus({ key: "log.sel_all" }); break;
+    case "copy":
+      if (activeFocusZone === "layers") copyLayerToClipboard();
+      else if (activeFocusZone === "frames") copyActiveFrameToClipboard();
+      else { const { w, h } = copySelection(); setStatus({ key: "log.copied", params: { w, h } }, false, "pixel"); }
+      break;
+    case "cut":
+      if (activeFocusZone === "layers") cutLayerToClipboard();
+      else { const { w, h } = cutSelection(); setStatus({ key: "log.cut", params: { w, h } }, false, "pixel"); }
+      break;
+    case "paste":
+      if (activeFocusZone === "layers") pasteClipboardAsLayer();
+      else if (activeFocusZone === "frames") pasteClipboardAsFrame();
+      break;
+    case "togglePlayAnimation": togglePlayAnimation(); break;
+    case "zoomPreset": zoomAtLastPointer(resolved.arg); break;
+    case "fitZoom": fitZoomToViewport(); break;
+    case "arrowHorizontal":
+      if (activeFocusZone === "frames") {
+        if (e.shiftKey || e.ctrlKey) moveActiveFrame(resolved.arg);
+        else { stopAnimation(); selectFrame(Math.max(0, Math.min(state.frames.length - 1, state.activeFrameIndex + resolved.arg))); }
+      } else nudgeSprite(resolved.arg, 0);
+      break;
+    case "nudge": nudgeSprite(resolved.arg[0], resolved.arg[1]); break;
+    case "setTool": setTool(resolved.arg); break;
+    case "toggleMirrorH": toggleMirrorH(); break;
+    case "toggleMirrorV": toggleMirrorV(); break;
+    case "toggleGrid": toggleGrid(); break;
+    case "togglePixelCursor": togglePixelCursor(); break;
+    case "brushSizeDelta": setBrushSize((state.brushSize || 1) + resolved.arg); break;
   }
-  if (isMod && key === "j" && activeFocusZone === "layers") { e.preventDefault(); duplicateActiveLayer(); return true; }
-  if (e.ctrlKey && key === "j" && activeFocusZone === "frames") { e.preventDefault(); addFrame({ duplicate: true }); return true; }
-  if (e.ctrlKey && key === "a" && activeFocusZone === "canvas") { e.preventDefault(); selectAll(); renderAll(); setStatus({ key: "log.sel_all" }); return true; }
-  if (e.ctrlKey && key === "c") {
-    e.preventDefault();
-    if (activeFocusZone === "layers") copyLayerToClipboard();
-    else if (activeFocusZone === "frames") copyActiveFrameToClipboard();
-    else { const { w, h } = copySelection(); setStatus({ key: "log.copied", params: { w, h } }, false, "pixel"); }
-    return true;
-  }
-  if (e.ctrlKey && key === "x") {
-    e.preventDefault();
-    if (activeFocusZone === "layers") cutLayerToClipboard();
-    else { const { w, h } = cutSelection(); setStatus({ key: "log.cut", params: { w, h } }, false, "pixel"); }
-    return true;
-  }
-  if (isMod && key === "v") {
-    if (activeFocusZone === "layers") { e.preventDefault(); pasteClipboardAsLayer(); return true; }
-    if (activeFocusZone === "frames") { e.preventDefault(); pasteClipboardAsFrame(); return true; }
-    // En el lienzo dejamos fluir el evento nativo "paste" para detectar imágenes del portapapeles del SO.
-    return true;
-  }
-  return false;
 }
 
-const ZOOM_KEY_PRESETS = { "1": 1, "2": 2, "3": 3, "4": 4, "5": 5, "6": 6, "7": 8, "8": 16 };
-
-function handleNavigationAndTools(e, key, isMod) {
-  if (e.code === "Space" && activeFocusZone === "frames") { e.preventDefault(); togglePlayAnimation(); return; }
-  if (!e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
-    if (ZOOM_KEY_PRESETS[e.key]) { e.preventDefault(); zoomAtLastPointer(ZOOM_KEY_PRESETS[e.key]); return; }
-    if (e.key === "0") { e.preventDefault(); fitZoomToViewport(); return; }
-  }
-  if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-    e.preventDefault();
-    const dir = e.key === "ArrowLeft" ? -1 : 1;
-    if (activeFocusZone === "frames") {
-      if (e.shiftKey || e.ctrlKey) moveActiveFrame(dir);
-      else { stopAnimation(); selectFrame(Math.max(0, Math.min(state.frames.length - 1, state.activeFrameIndex + dir))); }
-    } else nudgeSprite(dir, 0);
-    return;
-  }
-  if (e.key === "ArrowUp") { e.preventDefault(); nudgeSprite(0, -1); return; }
-  if (e.key === "ArrowDown") { e.preventDefault(); nudgeSprite(0, 1); return; }
-  if (!e.ctrlKey && !e.metaKey && !e.altKey && SINGLE_KEY_TOOL_MAP[key]) { setTool(SINGLE_KEY_TOOL_MAP[key]); return; }
-  if (key === "x") { e.preventDefault(); toggleMirrorH(); }
-  else if (key === "y" && !e.ctrlKey) { e.preventDefault(); toggleMirrorV(); }
-  else if (key === "g") { e.preventDefault(); toggleGrid(); }
-  else if (key === "v" && !isMod && !e.altKey) { e.preventDefault(); togglePixelCursor(); }
-  else if (key === "p" && !isMod && !e.altKey) { e.preventDefault(); toggleTilesetPanel(); }
-  else if (e.key === "[" && !isMod) { e.preventDefault(); setBrushSize((state.brushSize || 1) - 1); }
-  else if (e.key === "]" && !isMod) { e.preventDefault(); setBrushSize((state.brushSize || 1) + 1); }
-}
-
-const WIN98_CODE_SEQUENCE = ["w", "i", "n", "9", "8"];
-let win98CodeIndex = 0;
-let win98LastKeyAt = 0;
+let win98SeqState = { index: 0, lastKeyAt: 0 };
 
 function handleWin98CodeKey(e) {
-  if (e.ctrlKey || e.metaKey || e.altKey) {
-    win98CodeIndex = 0;
-    return false;
+  const next = advanceWin98Sequence(win98SeqState, {
+    key: e.key,
+    ctrlKey: e.ctrlKey,
+    metaKey: e.metaKey,
+    altKey: e.altKey,
+    now: Date.now(),
+  });
+  win98SeqState = { index: next.index, lastKeyAt: next.lastKeyAt };
+  if (next.matched) {
+    e.preventDefault();
+    toggleWin98Theme();
+    return true;
   }
-  const now = Date.now();
-  if (now - win98LastKeyAt > 2500) win98CodeIndex = 0;
-  win98LastKeyAt = now;
-
-  const key = e.key.toLowerCase();
-  if (key === WIN98_CODE_SEQUENCE[win98CodeIndex]) {
-    win98CodeIndex += 1;
-    if (win98CodeIndex === WIN98_CODE_SEQUENCE.length) {
-      win98CodeIndex = 0;
-      e.preventDefault();
-      toggleWin98Theme();
-      return true;
-    }
-    return false;
-  }
-  win98CodeIndex = key === WIN98_CODE_SEQUENCE[0] ? 1 : 0;
   return false;
 }
 
@@ -287,12 +226,23 @@ export function setupKeyboardShortcuts() {
     if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.tagName === "SELECT" || e.target.isContentEditable) return;
     if (handleWin98CodeKey(e)) return;
     if (!document.getElementById("launcherOverlay")?.classList.contains("hidden")) return;
-    if (handleSpecialKeyAndModes(e) || handleDeleteKey(e)) return;
 
-    const key = e.key.toLowerCase();
-    const isMod = e.ctrlKey || e.metaKey;
-    if (handleModifierShortcuts(e, key, isMod)) return;
-    handleNavigationAndTools(e, key, isMod);
+    const resolved = resolveShortcutAction({
+      key: e.key,
+      code: e.code,
+      ctrlKey: e.ctrlKey,
+      metaKey: e.metaKey,
+      shiftKey: e.shiftKey,
+      altKey: e.altKey,
+      focusZone: activeFocusZone,
+      rgbaPopoverOpen: Boolean(document.getElementById("rgbaPickerPopover")?.classList.contains("open")),
+      openModalId: findOpenModalId(),
+      isLineBending: Boolean(TOOL_STRATEGIES.line?.isBending?.()),
+      hasPendingPolygon: Boolean(TOOL_STRATEGIES.polygon?.hasPendingSession?.()),
+      hasFreeTransform: Boolean(state.freeTransform),
+      hasSelection: Boolean(state.selection),
+    });
+    dispatchShortcutAction(resolved, e);
   }, { capture: true });
 
   window.addEventListener("paste", (e) => {
