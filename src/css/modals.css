@@ -283,14 +283,113 @@
   flex-direction: column;
 }
 
-/* --- MODAL DE PREFERENCIAS CON CATEGORÍAS --- */
+/* --- MODAL DE PREFERENCIAS CON CATEGORÍAS (FLOTANTE NO-BLOQUEANTE) --- */
+.pref-floating-backdrop {
+  background: transparent;
+  backdrop-filter: none;
+  pointer-events: none;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
 .pref-modal-card {
+  position: relative;
   width: min(680px, 94vw);
   max-width: 680px;
   max-height: 86vh;
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  pointer-events: auto;
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.72);
+}
+
+.pref-win-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pref-win-btn {
+  padding: 4px 6px;
+  color: var(--text-secondary);
+  opacity: 0.78;
+}
+
+.pref-win-btn:hover {
+  color: var(--text-primary);
+  opacity: 1;
+}
+
+.pref-win-btn svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 1.75;
+}
+
+.pref-modal-card.is-maximized {
+  position: fixed !important;
+  left: 20px !important;
+  top: 52px !important;
+  width: calc(100vw - 40px) !important;
+  height: calc(100vh - 72px) !important;
+  max-width: none !important;
+  max-height: none !important;
+  margin: 0 !important;
+}
+
+.pref-modal-card.is-maximized .pref-layout,
+.pref-modal-card[style*="height"] .pref-layout {
+  max-height: none;
+  min-height: 0;
+}
+
+.pref-resize-handle {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+  touch-action: none;
+  background: linear-gradient(135deg, transparent 50%, var(--text-muted) 50%, var(--text-muted) 62%, transparent 62%, transparent 74%, var(--text-muted) 74%, var(--text-muted) 86%, transparent 86%);
+  opacity: 0.7;
+}
+
+.pref-resize-handle:hover {
+  opacity: 1;
+}
+
+@media (max-width: 860px) {
+  .pref-floating-backdrop {
+    background: rgba(9, 9, 11, 0.72);
+    backdrop-filter: blur(2px);
+    pointer-events: auto;
+    align-items: center;
+    justify-content: center;
+    padding: 12px;
+  }
+
+  #btnPrefMaximize,
+  .pref-resize-handle {
+    display: none;
+  }
+
+  .pref-drag-handle {
+    cursor: default;
+  }
+}
+
+.pref-drag-handle {
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.pref-drag-handle.dragging,
+.pref-drag-handle:active {
+  cursor: grabbing;
 }
 
 .pref-layout {

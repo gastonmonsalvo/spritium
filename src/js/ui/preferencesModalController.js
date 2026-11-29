@@ -228,6 +228,25 @@ export function initPreferencesModal() {
   if (!modal || modal.dataset.bound === "1") return;
   modal.dataset.bound = "1";
 
+  const card = /** @type {HTMLElement | null} */ (modal.querySelector(".pref-modal-card"));
+  const header = /** @type {HTMLElement | null} */ (modal.querySelector(".pref-drag-handle"));
+  const resizeHandle = document.getElementById("prefResizeHandle");
+  const btnMax = document.getElementById("btnPrefMaximize");
+
+  const isMobileLayout = () => window.innerWidth <= 860;
+
+  const clampCardToViewport = () => {
+    if (!card || isMobileLayout() || card.classList.contains("is-maximized")) return;
+    if (card.style.position !== "fixed") return;
+    const rect = card.getBoundingClientRect();
+    const maxTop = Math.max(8, window.innerHeight - rect.height - 10);
+    const maxLeft = Math.max(8, window.innerWidth - rect.width - 10);
+    const clampedTop = Math.max(8, Math.min(maxTop, rect.top));
+    const clampedLeft = Math.max(8, Math.min(maxLeft, rect.left));
+    card.style.top = `${Math.round(clampedTop)}px`;
+    card.style.left = `${Math.round(clampedLeft)}px`;
+  };
+
   const navBtns = Array.from(modal.querySelectorAll("[data-pref-tab]"));
   const panels = Array.from(modal.querySelectorAll("[data-pref-panel]"));
   navBtns.forEach((btn) => {
@@ -239,8 +258,112 @@ export function initPreferencesModal() {
         b.setAttribute("aria-selected", String(isTarget));
       });
       panels.forEach((p) => p.classList.toggle("active", p.getAttribute("data-pref-panel") === targetTab));
+      requestAnimationFrame(clampCardToViewport);
     });
   });
+
+  if (card && header) {
+    let dragging = false;
+    let resizing = false;
+    let startX = 0;
+    let startY = 0;
+    let origLeft = 0;
+    let origTop = 0;
+    let origW = 680;
+    let origH = 520;
+
+    const resetWindowGeometry = () => {
+      card.classList.remove("is-maximized");
+      card.style.position = "";
+      card.style.left = "";
+      card.style.top = "";
+      card.style.width = "";
+      card.style.height = "";
+      card.style.maxWidth = "";
+      card.style.maxHeight = "";
+      card.style.margin = "";
+    };
+
+    btnMax?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (isMobileLayout()) return;
+      card.classList.toggle("is-maximized");
+      requestAnimationFrame(clampCardToViewport);
+    });
+
+    header.addEventListener("pointerdown", (e) => {
+      const target = /** @type {HTMLElement | null} */ (e.target);
+      if (isMobileLayout() || card.classList.contains("is-maximized") || e.button !== 0 || target?.closest("button")) return;
+      e.preventDefault();
+      const rect = card.getBoundingClientRect();
+      dragging = true;
+      startX = e.clientX;
+      startY = e.clientY;
+      origLeft = rect.left;
+      origTop = rect.top;
+      card.style.position = "fixed";
+      card.style.margin = "0";
+      card.style.left = `${origLeft}px`;
+      card.style.top = `${origTop}px`;
+      header.classList.add("dragging");
+    });
+
+    header.addEventListener("dblclick", (e) => {
+      const target = /** @type {HTMLElement | null} */ (e.target);
+      if (isMobileLayout() || target?.closest("button")) return;
+      resetWindowGeometry();
+    });
+
+    resizeHandle?.addEventListener("pointerdown", (e) => {
+      if (isMobileLayout() || card.classList.contains("is-maximized") || e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const rect = card.getBoundingClientRect();
+      resizing = true;
+      startX = e.clientX;
+      startY = e.clientY;
+      origLeft = rect.left;
+      origTop = rect.top;
+      origW = rect.width;
+      origH = rect.height;
+      card.style.position = "fixed";
+      card.style.margin = "0";
+      card.style.left = `${origLeft}px`;
+      card.style.top = `${origTop}px`;
+    });
+
+    window.addEventListener("pointermove", (e) => {
+      if (dragging) {
+        const rect = card.getBoundingClientRect();
+        const maxLeft = Math.max(8, window.innerWidth - rect.width - 10);
+        const maxTop = Math.max(8, window.innerHeight - rect.height - 10);
+        const nextLeft = Math.max(8, Math.min(maxLeft, origLeft + (e.clientX - startX)));
+        const nextTop = Math.max(8, Math.min(maxTop, origTop + (e.clientY - startY)));
+        card.style.left = `${Math.round(nextLeft)}px`;
+        card.style.top = `${Math.round(nextTop)}px`;
+      } else if (resizing) {
+        const maxW = Math.max(460, window.innerWidth - origLeft - 10);
+        const maxH = Math.max(300, window.innerHeight - origTop - 10);
+        const nextW = Math.max(460, Math.min(maxW, origW + (e.clientX - startX)));
+        const nextH = Math.max(300, Math.min(maxH, origH + (e.clientY - startY)));
+        card.style.width = `${Math.round(nextW)}px`;
+        card.style.maxWidth = "none";
+        card.style.height = `${Math.round(nextH)}px`;
+        card.style.maxHeight = "calc(100vh - 20px)";
+      }
+    });
+
+    const stopWinPointer = () => {
+      if (dragging) {
+        dragging = false;
+        header.classList.remove("dragging");
+      }
+      resizing = false;
+    };
+    window.addEventListener("pointerup", stopWinPointer);
+    window.addEventListener("pointercancel", stopWinPointer);
+    window.addEventListener("resize", clampCardToViewport);
+  }
 
   subscribe("prefs:changed", syncPreferencesModalControls);
 

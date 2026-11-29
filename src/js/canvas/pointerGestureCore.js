@@ -120,7 +120,6 @@ export function shouldDragSymmetryAxis({
   freeTransformActive = false,
   isMovingSymmetryAxis,
   isEdgeHandleHit = false,
-  hasAxisOrPivotHit = false,
   altKey,
   ctrlKey,
   shiftKey,
@@ -130,7 +129,6 @@ export function shouldDragSymmetryAxis({
   if (isEdgeHandleHit) return true;
   if (isMovingSymmetryAxis) return true;
   if (!altKey || ctrlKey || shiftKey) return false;
-  if (hasAxisOrPivotHit) return true;
   return !ALT_SELECTION_TOOLS.has(currentTool) && !ALT_CENTER_SHAPE_TOOLS.has(currentTool);
 }
 

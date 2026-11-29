@@ -265,6 +265,7 @@ export default {
   "pref.tab_pixel": "Cursor Píxel",
   "pref.tab_canvas": "Lienzo y Guías",
   "pref.tab_symmetry": "Simetría",
+  "pref.maximize": "Extender / Restaurar",
   "pref.reticle_title": "Mira del Ratón (Cursor)",
   "pref.reticle_shape_color": "Forma y color",
   "pref.reticle_shape_crosshair": "Cruz",

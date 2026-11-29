@@ -65,13 +65,18 @@ export function renderPreferencesModal() {
   );
 
   return `
-    <div id="preferencesModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="preferencesModalTitle" data-backdrop-close="closePreferencesModal">
+    <div id="preferencesModal" class="modal-backdrop pref-floating-backdrop" role="dialog" aria-modal="false" aria-labelledby="preferencesModalTitle">
       <div class="modal-card pref-modal-card">
-        <div class="modal-header">
+        <div class="modal-header pref-drag-handle">
           <h3 id="preferencesModalTitle" data-i18n="pref.title">${escapeHtml(i18n.t("pref.title"))}</h3>
-          <button type="button" class="tool-btn" data-action="closePreferencesModal" style="padding: 4px 8px">
-            <i data-lucide="x" class="ui-icon-sm"></i>
-          </button>
+          <div class="pref-win-controls">
+            <button type="button" id="btnPrefMaximize" class="tool-btn pref-win-btn" data-i18n-title="pref.maximize" title="${escapeHtml(i18n.t("pref.maximize"))}">
+              <i data-lucide="maximize-2" class="ui-icon-sm"></i>
+            </button>
+            <button type="button" class="tool-btn pref-win-btn" data-action="closePreferencesModal" data-i18n-title="common.close" title="${escapeHtml(i18n.t("common.close"))}">
+              <i data-lucide="x" class="ui-icon-sm"></i>
+            </button>
+          </div>
         </div>
 
         <div class="modal-body pref-layout">
@@ -380,6 +385,7 @@ export function renderPreferencesModal() {
           </button>
           <button type="button" class="btn-primary" data-action="closePreferencesModal" data-i18n="common.close">${escapeHtml(i18n.t("common.close"))}</button>
         </div>
+        <div id="prefResizeHandle" class="pref-resize-handle" aria-hidden="true"></div>
       </div>
     </div>
   `;

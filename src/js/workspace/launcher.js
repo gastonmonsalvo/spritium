@@ -22,7 +22,7 @@ import {
 } from "./paletteManager.js";
 import { renderAll, applyZoom, fitZoomToViewport } from "../canvas/canvas.js";
 import { renderRulers } from "../canvas/rulers.js";
-import { setStatus, updateResolutionButtons, refreshIcons } from "../ui/index.js";
+import { setStatus, updateResolutionButtons, refreshIcons, closePreferencesModal } from "../ui/index.js";
 import { parseResolutionValue } from "../core/resolutionPresetsCore.js";
 import {
   updateResolutionInfoBox,
@@ -75,6 +75,7 @@ import {
  * Muestra la pantalla de inicio (Launcher) y refresca autosave y recientes.
  */
 export function showLauncher() {
+  closePreferencesModal();
   document.body?.classList.add("is-launching");
   const overlay = document.getElementById("launcherOverlay");
   if (overlay) {

@@ -263,6 +263,7 @@ export default {
   "pref.tab_pixel": "Pixel Cursor",
   "pref.tab_canvas": "Canvas & Guides",
   "pref.tab_symmetry": "Symmetry",
+  "pref.maximize": "Expand / Restore",
   "pref.reticle_title": "Mouse Reticle (Cursor)",
   "pref.reticle_shape_color": "Shape & color",
   "pref.reticle_shape_crosshair": "Crosshair",

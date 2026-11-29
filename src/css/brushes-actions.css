@@ -41,6 +41,28 @@ select {
   gap: 5px;
 }
 
+.sym-grid-row-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.sym-grid-row-2 + .sym-grid-row-2 {
+  margin-top: 5px;
+}
+
+.sym-grid-row-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  margin-top: 5px;
+}
+
+.sym-grid-row-2 .tool-btn,
+.sym-grid-row-3 .tool-btn {
+  min-width: 0;
+}
+
 .transform-groups {
   display: flex;
   flex-direction: column;

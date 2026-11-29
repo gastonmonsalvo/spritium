@@ -225,6 +225,7 @@ export function renderTilesetModule() {
     </section>`;
 }
 
+const RADIAL_90_SVG_ICON = `<svg class="ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="2.5" x2="12" y2="21.5"/><line x1="2.5" y1="12" x2="21.5" y2="12"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/></svg>`;
 const RADIAL_45_SVG_ICON = `<svg class="ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="2.5" x2="12" y2="21.5"/><line x1="2.5" y1="12" x2="21.5" y2="12"/><line x1="5.3" y1="5.3" x2="18.7" y2="18.7"/><line x1="18.7" y1="5.3" x2="5.3" y2="18.7"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/></svg>`;
 
 /** Renderiza los módulos de Simetría, Transformaciones, Zoom y barra de Logs. */
@@ -233,12 +234,16 @@ export function renderUtilityModules() {
   return `
     <section id="moduleSymmetry" class="dock-module">
       ${renderModuleHeader("symmetryModuleHeader", "title.drag_sym", "section.symmetry_view", "btnFloatSymmetry", "title.float_sym")}
-      <div class="module-grid-actions">
+      <div class="sym-grid-row-2">
         <button type="button" class="tool-btn" id="toolMirrorH" data-action="toggleMirrorH" data-i18n-title="title.mirror_x" title="${tAttr("title.mirror_x")}"><i data-lucide="flip-horizontal-2" class="ui-icon-sm"></i><span data-i18n="btn.mirror_x">${tAttr("btn.mirror_x")}</span></button>
         <button type="button" class="tool-btn" id="toolMirrorV" data-action="toggleMirrorV" data-i18n-title="title.mirror_y" title="${tAttr("title.mirror_y")}"><i data-lucide="flip-vertical-2" class="ui-icon-sm"></i><span data-i18n="btn.mirror_y">${tAttr("btn.mirror_y")}</span></button>
+      </div>
+      <div class="sym-grid-row-2">
         <button type="button" class="tool-btn" id="toolMirrorDiagMain" data-action="toggleMirrorDiagMain" data-i18n-title="title.mirror_diag_main" title="${tAttr("title.mirror_diag_main")}"><span>╲</span></button>
         <button type="button" class="tool-btn" id="toolMirrorDiagAnti" data-action="toggleMirrorDiagAnti" data-i18n-title="title.mirror_diag_anti" title="${tAttr("title.mirror_diag_anti")}"><span>╱</span></button>
-        <button type="button" class="tool-btn" id="toolMirrorRadial90" data-action="toggleMirrorRadial" data-action-arg="rot90" data-i18n-title="title.mirror_r90" title="${tAttr("title.mirror_r90")}"><i data-lucide="refresh-cw" class="ui-icon-sm"></i><span>90°</span></button>
+      </div>
+      <div class="sym-grid-row-3">
+        <button type="button" class="tool-btn" id="toolMirrorRadial90" data-action="toggleMirrorRadial" data-action-arg="rot90" data-i18n-title="title.mirror_r90" title="${tAttr("title.mirror_r90")}">${RADIAL_90_SVG_ICON}<span>90°</span></button>
         <button type="button" class="tool-btn" id="toolMirrorRadial45" data-action="toggleMirrorRadial" data-action-arg="oct45" data-i18n-title="title.mirror_r45" title="${tAttr("title.mirror_r45")}">${RADIAL_45_SVG_ICON}<span>45°</span></button>
         <button type="button" class="tool-btn active" id="btnToggleGrid" data-action="toggleGrid" data-i18n-title="title.grid_btn" title="${tAttr("title.grid_btn")}"><i data-lucide="grid-3x3" class="ui-icon-sm"></i><span data-i18n="btn.grid">${tAttr("btn.grid")}</span></button>
       </div>
