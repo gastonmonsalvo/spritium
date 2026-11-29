@@ -8,6 +8,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.9.0-beta.7] - 2026-11-29
+
+### Added
+- **Fixed `N×M` Base Grid & Adjustable Checkerboard Contrast** (`GridAndGuidesRenderer.js`, `themeCore.js`, `PreferencesModal.js`): adaptive vs. fixed `N×M` base grid step (`1–128`), configurable checkerboard contrast (`4–64`), customizable center guides (`color`, `autoColor`, `thickness`, `opacity`, `oddHalfLine`), and a unified reset button in Preferences.
+- **Live Edge-Distance Guides (`Ctrl`) & `Alt` 1:1 Edge Canvas Resize** (`distanceMeasureOverlay.js`, `canvasResizeDrag.js`): hold `Ctrl` in move/selection tools to measure X/Y pixel distances to canvas edges; drag right, bottom, or corner canvas edges while holding `Alt` (`Shift` for `×8` snapping) to resize 1:1 without stretching pixels.
+- **Configurable Ruler Step & Label Collision Guard** (`rulers.js`, `rulersCore.js`): auto or fixed ruler step (`1–64`) with automatic tick/label spacing guard to prevent overlapping numbers.
+
+### Changed
+- **Rebalanced Shortcuts Modal (`HelpModal.js`, `es.js`, `en.js`):** reorganized into 6 symmetric sections (`Drawing Tools`, `Selection & Transform`, `View, Zoom & Rulers`, `File, Edit & History`, `Mouse & Layers`, `Frames & Matrix`) with localized entries for all recent controls.
+- **Functional Core / Imperative Shell Architecture (`*Core.js` + `EventBus`):** extracted 15 pure DOM-free `*Core.js` modules across UI, Canvas, Core, Tools, and Workspace, decoupled status notifications via `"status:show"` on `EventBus`, and expanded unit test coverage to `66` files / `272` tests with automated purity checks in `smoke-test.mjs`.
+
+### Fixed
+- **Type Narrowing on `state.lineStyle` (`stateStore.js`, `toolsUI.js`):** resolved `@ts-check` union type widening for `"solid" | "dotted" | "dashed" | "dashdot"`.
+
+---
+
 ## [0.9.0-beta.6] - 2026-11-26
 
 ### Added
