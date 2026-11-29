@@ -22,7 +22,13 @@ import {
 } from "./paletteManager.js";
 import { renderAll, applyZoom, fitZoomToViewport } from "../canvas/canvas.js";
 import { renderRulers } from "../canvas/rulers.js";
-import { setStatus, updateResolutionButtons } from "../ui/index.js";
+import { setStatus, updateResolutionButtons, refreshIcons } from "../ui/index.js";
+import { parseResolutionValue } from "../core/resolutionPresetsCore.js";
+import {
+  updateResolutionInfoBox,
+  rebuildResolutionPresetSelects,
+  swapResolutionInputs,
+} from "../ui/resolutionPresetsUI.js";
 import { i18n } from "../i18n/I18nService.js";
 import {
   openImportModal,
@@ -38,6 +44,8 @@ if (typeof window !== "undefined") {
     renderAutosaveBanner();
     renderRecentList();
     populateLauncherThemes();
+    rebuildResolutionPresetSelects();
+    syncNewDocScalePreview();
     const importSel = document.getElementById("importThemeSelect");
     if (importSel && importSel.options.length > 0) {
       populatePaletteSelectOptions(importSel, {
@@ -87,6 +95,27 @@ export function hideLauncher() {
   }
 }
 
+function resolveNewDocSelectedDims() {
+  const sel = document.getElementById("newDocSize");
+  const rawSize = sel?.value || "64x64";
+  if (rawSize === "custom") {
+    const w = Math.max(4, Math.min(MAX_GRID_DIM, Math.round(Number(document.getElementById("newDocCustomW")?.value || 64))));
+    const h = Math.max(4, Math.min(MAX_GRID_DIM, Math.round(Number(document.getElementById("newDocCustomH")?.value || 64))));
+    return { w, h, isCustom: true };
+  }
+  const parsed = parseResolutionValue(rawSize) || { w: 64, h: 64 };
+  return {
+    w: Math.max(4, Math.min(MAX_GRID_DIM, parsed.w)),
+    h: Math.max(4, Math.min(MAX_GRID_DIM, parsed.h)),
+    isCustom: false,
+  };
+}
+
+function syncNewDocScalePreview() {
+  const { w, h } = resolveNewDocSelectedDims();
+  updateResolutionInfoBox("newDocScaleInfo", w, h);
+}
+
 /**
  * Abre el modal de creación de documento nuevo.
  */
@@ -95,13 +124,27 @@ export function openNewDocModal() {
   if (!modal) return;
   const sel = document.getElementById("newDocSize");
   const customRow = document.getElementById("newDocCustomRow");
-  if (sel && customRow) {
-    customRow.style.display = sel.value === "custom" ? "grid" : "none";
-    sel.onchange = () => {
+  const wInput = document.getElementById("newDocCustomW");
+  const hInput = document.getElementById("newDocCustomH");
+  const swapBtn = document.getElementById("btnSwapNewDocDims");
+
+  const syncModalState = () => {
+    if (sel && customRow) {
       customRow.style.display = sel.value === "custom" ? "grid" : "none";
-    };
+    }
+    syncNewDocScalePreview();
+  };
+
+  if (sel) sel.onchange = syncModalState;
+  if (wInput) wInput.oninput = syncNewDocScalePreview;
+  if (hInput) hInput.oninput = syncNewDocScalePreview;
+  if (swapBtn) {
+    swapBtn.onclick = () => swapResolutionInputs("newDocCustomW", "newDocCustomH", "newDocScaleInfo");
   }
+
+  syncModalState();
   modal.classList.add("open");
+  refreshIcons(modal);
   document.getElementById("newDocName")?.focus();
 }
 
@@ -116,19 +159,11 @@ export function closeNewDocModal() {
 function createNewDocumentFromModal(e) {
   e.preventDefault();
   const nameInput = document.getElementById("newDocName");
-  const sizeSelect = document.getElementById("newDocSize");
   const bgSelect = document.getElementById("newDocBg");
   const themeSelect = document.getElementById("newDocTheme");
 
   const docName = nameInput?.value.trim() || "sprite_01";
-  const rawSize = sizeSelect?.value || "64";
-  const isCustom = rawSize === "custom";
-  const w = isCustom
-    ? Math.max(4, Math.min(MAX_GRID_DIM, Math.round(Number(document.getElementById("newDocCustomW")?.value || 64))))
-    : Number(rawSize || 64);
-  const h = isCustom
-    ? Math.max(4, Math.min(MAX_GRID_DIM, Math.round(Number(document.getElementById("newDocCustomH")?.value || 64))))
-    : w;
+  const { w, h } = resolveNewDocSelectedDims();
   const bgMode = bgSelect?.value || "transparent";
   const themeKey = themeSelect?.value || state.currentThemeKey || "db32";
 
@@ -173,12 +208,17 @@ function createNewDocumentFromModal(e) {
   buildPaletteUI();
   renderCustomPaletteUI();
   updateResolutionButtons(w, h);
-  applyZoom(1);
-  renderAll();
-  renderRulers();
-
   closeNewDocModal();
   hideLauncher();
+  applyZoom(1);
+  if (w !== h || Math.max(w, h) > 256) {
+    requestAnimationFrame(() => {
+      fitZoomToViewport();
+      renderRulers();
+    });
+  }
+  renderAll();
+  renderRulers();
   syncActiveTabSnapshot(docName);
   saveRecentProject();
   setStatus({

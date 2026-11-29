@@ -8,6 +8,7 @@ export * from "./theme.js";
 export * from "./toolsUI.js";
 export * from "./symmetryUI.js";
 export * from "./viewControlsUI.js";
+export * from "./resolutionPresetsUI.js";
 export * from "./menus.js";
 export * from "./docking.js";
 export * from "./configIO.js";

@@ -3,7 +3,13 @@
  * TopMenuConfig.js: Esquema de datos declarativo para la barra de menú superior.
  */
 
-export const RESOLUTION_PRESETS = [16, 32, 64, 96, 128, 256, 512];
+import {
+  SQUARE_RESOLUTION_PRESETS,
+  MENU_SCENE_RESOLUTION_PRESETS,
+} from "../../core/resolutionPresetsCore.js";
+
+export const RESOLUTION_PRESETS = SQUARE_RESOLUTION_PRESETS;
+export { MENU_SCENE_RESOLUTION_PRESETS };
 
 /** @type {Array<Record<string, any>>} */
 export const TOP_MENU_ITEMS = [
@@ -57,6 +63,14 @@ export const TOP_MENU_ITEMS = [
             labelText: `${size}×${size} px`,
             action: "changeResolution",
             arg: size,
+          })),
+          { divider: true },
+          ...MENU_SCENE_RESOLUTION_PRESETS.map((p) => ({
+            id: p.id,
+            labelText: `${p.w}×${p.h} px`,
+            shortcut: p.aspect,
+            action: "changeResolution",
+            args: [p.w, p.h],
           })),
           { divider: true },
           { id: "btnResCustom", labelKey: "menu.canvas.custom_res", action: "openCustomResModal" },

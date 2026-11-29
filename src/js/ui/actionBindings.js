@@ -258,8 +258,17 @@ export function registerAppActions() {
     openProjectDialog: openProjectWithPicker,
     openImageDialog: () => document.getElementById("fileInput")?.click(),
     reopenImportOptions: ln.reopenImportOptionsModal,
-    openCustomResModal: () => document.getElementById("customResModal")?.classList.add("open"),
+    openCustomResModal: () => {
+      const modal = document.getElementById("customResModal");
+      if (!modal) return;
+      modal.classList.add("open");
+      ui.syncCustomResModalUI();
+      ui.refreshIcons(modal);
+    },
     closeCustomResModal: () => document.getElementById("customResModal")?.classList.remove("open"),
+    applyCustomResPresetSelection: ui.applyCustomResPresetSelection,
+    syncCustomResModalUI: ui.syncCustomResModalUI,
+    swapCustomResDims: () => ui.swapResolutionInputs("customResW", "customResH", "customResScaleInfo", ui.syncCustomResModalUI),
     submitCustomResModal: () => {
       sa.changeResolution(document.getElementById("customResW")?.value, document.getElementById("customResH")?.value);
       document.getElementById("customResModal")?.classList.remove("open");
