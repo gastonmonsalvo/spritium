@@ -18,6 +18,7 @@ import {
   applyBlurAt,
   applyNoiseAt,
   applySprayAt,
+  isInsideSelection,
 } from "./tools.js";
 import {
   drawBresenhamLine,
@@ -100,6 +101,13 @@ const strokeStrategy = (() => {
       }
       ppBaseGrid = null;
       ppPoints = [];
+      if (state.currentTool === "pencil") {
+        const bSize = Math.max(1, Math.min(256, Math.round(Number(state.brushSize) || 1)));
+        const bStart = -Math.floor((bSize - 1) / 2);
+        state.patternAnchor = { x: x + bStart, y: y + bStart };
+      } else {
+        state.patternAnchor = null;
+      }
       lastPt = state.currentTool === "bucket" ? null : { x, y };
       applyToolAt(x, y, button === 2);
     },
@@ -132,42 +140,78 @@ const strokeStrategy = (() => {
       ppBaseGrid = null;
       ppPoints = [];
       lastPt = null;
+      state.patternAnchor = null;
     },
   };
 })();
 
 const shadingStrategy = (() => {
   let visited = new Set();
+  let lastPt = null;
 
-  const shadeAt = (x, y, button) => {
-    const key = `${x},${y}`;
-    if (visited.has(key)) return;
+  const shadeCell = (px, py, dir, gw, gh) => {
+    if (px < 0 || px >= gw || py < 0 || py >= gh) return false;
+    if (!isInsideSelection(px, py)) return false;
+    const key = `${px},${py}`;
+    if (visited.has(key)) return false;
     visited.add(key);
 
-    const curIdx = state.grid[y]?.[x];
-    if (!curIdx || curIdx === 0) return;
-
-    const dir = button === 2 ? -1 : 1;
+    const curIdx = state.grid[py]?.[px];
+    if (!curIdx || curIdx === 0) return false;
     const nextIdx = findShadedColorIndex(curIdx, state.paletteMap, dir);
     if (nextIdx !== curIdx) {
-      plotWithMirror(x, y, nextIdx);
-      state.isDirtySinceImport = true;
-      renderAll();
+      state.grid[py][px] = nextIdx;
+      return true;
     }
+    return false;
+  };
+
+  const shadeStampAt = (cx, cy, button) => {
+    const { w: gw, h: gh } = getGridDims();
+    const size = Math.max(1, Math.min(256, Math.round(Number(state.brushSize) || 1)));
+    const start = -Math.floor((size - 1) / 2);
+    const end = start + size - 1;
+    const dir = button === 2 ? -1 : 1;
+    const sym = isSymmetryActive();
+    let changed = false;
+
+    for (let dy = start; dy <= end; dy++) {
+      for (let dx = start; dx <= end; dx++) {
+        const bx = cx + dx;
+        const by = cy + dy;
+        const pts = sym ? getSymmetryPoints(bx, by, gw, gh) : [[bx, by]];
+        for (const [sx, sy] of pts) {
+          if (shadeCell(sx, sy, dir, gw, gh)) changed = true;
+        }
+      }
+    }
+    if (changed) state.isDirtySinceImport = true;
+    return changed;
   };
 
   return {
     onDown({ x, y, button }) {
       if (button !== 0 && button !== 2) return;
       visited = new Set();
+      lastPt = { x, y };
       pushLayerState();
-      shadeAt(x, y, button);
+      if (shadeStampAt(x, y, button)) renderAll();
     },
     onMove({ x, y, button }) {
-      shadeAt(x, y, button);
+      if (!lastPt) {
+        if (shadeStampAt(x, y, button)) renderAll();
+        return;
+      }
+      let changed = false;
+      traceBresenhamPoints(lastPt.x, lastPt.y, x, y, (px, py) => {
+        if (shadeStampAt(px, py, button)) changed = true;
+      });
+      lastPt = { x, y };
+      if (changed) renderAll();
     },
     onUp() {
       visited.clear();
+      lastPt = null;
     },
   };
 })();
@@ -335,6 +379,7 @@ const lineStrategy = (() => {
     end = null;
     controlPoints = [];
     baseGrid = null;
+    state.patternAnchor = null;
   };
 
   const getMaxPoints = () => Math.max(1, Math.min(3, Number(state.curveControlPoints) || 1));
@@ -420,6 +465,9 @@ const lineStrategy = (() => {
       if (button !== 0 && button !== 2) return;
       pushLayerState();
       strokeColor = resolveStrokeColor(button);
+      const bSize = Math.max(1, Math.min(256, Math.round(Number(state.brushSize) || 1)));
+      const bStart = -Math.floor((bSize - 1) / 2);
+      state.patternAnchor = { x: x + bStart, y: y + bStart };
       start = { x, y };
       end = { x, y };
       controlPoints = [];
@@ -441,10 +489,12 @@ const lineStrategy = (() => {
       if (phase !== "straight" && phase !== "pickEnd") return;
       const pt = snapLineEndpoint(start.x, start.y, x, y, Boolean(event?.shiftKey));
       end = pt;
+      const sx = phase === "straight" && event?.altKey ? 2 * start.x - pt.x : start.x;
+      const sy = phase === "straight" && event?.altKey ? 2 * start.y - pt.y : start.y;
       restoreActiveLayerFromSnapshot(baseGrid);
       drawStyledLine(
-        start.x,
-        start.y,
+        sx,
+        sy,
         pt.x,
         pt.y,
         strokeColor,

@@ -28,7 +28,6 @@ import {
   updateResolutionInfoBox,
   rebuildResolutionPresetSelects,
   swapResolutionInputs,
-  toggleResolutionScaleInfo,
   validateResolutionInputs,
   clearResolutionError,
 } from "../ui/resolutionPresetsUI.js";
@@ -145,10 +144,6 @@ export function openNewDocModal() {
   if (hInput) hInput.oninput = syncNewDocScalePreview;
   if (swapBtn) {
     swapBtn.onclick = () => swapResolutionInputs("newDocCustomW", "newDocCustomH", "newDocScaleInfo", syncNewDocScalePreview);
-  }
-  const toggleScaleBtn = document.getElementById("btnToggleNewDocScaleInfo");
-  if (toggleScaleBtn) {
-    toggleScaleBtn.onclick = () => toggleResolutionScaleInfo("newDocScaleInfo", "btnToggleNewDocScaleInfo");
   }
 
   syncModalState();

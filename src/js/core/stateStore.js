@@ -136,7 +136,10 @@ export const state = {
 
   currentTool: "pencil",
   brushSize: 1,
-  activeBrushPattern: "solid", // "solid" | "checker" | "diag" | "dots"
+  activeBrushPattern: "solid", // "solid" | "checker" | "diag" | "diag2" | "dots"
+  brushShape: "square", // "square" | "circle" | "line"
+  /** @type {{ x: number, y: number } | null} */
+  patternAnchor: null,
   activeCustomBrushId: null,
   customBrushMode: "color", // "color" | "tint"
   customBrushes: [],
@@ -218,6 +221,8 @@ export const state = {
     stepX: 8,
     stepY: 8,
     checkerContrast: 14,
+    autoColor: true,
+    color: "#38bdf8",
   },
   rulerConfig: {
     mode: "auto",

@@ -11,6 +11,77 @@ export const BUILTIN_BRUSH_PATTERNS = [
   { id: "dots", labelKey: "brush.pat_dots", titleKey: "brush.pat_dots_title" },
 ];
 
+export const VALID_BRUSH_SHAPES = Object.freeze(["square", "circle", "line"]);
+
+/**
+ * Calcula los offsets `[dx, dy]` de la punta del pincel estándar según tamaño y forma (`square`, `circle`, `line`).
+ * @param {number} brushSize
+ * @param {"square" | "circle" | "line" | string} [brushShape="square"]
+ * @returns {Array<[number, number]>}
+ */
+export function getBrushShapeOffsets(brushSize, brushShape = "square") {
+  const size = Math.max(1, Math.min(256, Math.round(Number(brushSize) || 1)));
+  if (size <= 1) return [[0, 0]];
+  const start = -Math.floor((size - 1) / 2);
+  const end = start + size - 1;
+
+  if (brushShape === "line") {
+    /** @type {Array<[number, number]>} */
+    const out = [];
+    for (let dx = start; dx <= end; dx++) out.push([dx, 0]);
+    return out;
+  }
+
+  if (brushShape === "circle" && size >= 3) {
+    const c = (start + end) / 2;
+    const r = size / 2 - 0.22;
+    const rSq = r * r;
+    /** @type {Array<[number, number]>} */
+    const out = [];
+    for (let dy = start; dy <= end; dy++) {
+      for (let dx = start; dx <= end; dx++) {
+        if ((dx - c) * (dx - c) + (dy - c) * (dy - c) <= rSq) {
+          out.push([dx, dy]);
+        }
+      }
+    }
+    return out;
+  }
+
+  /** @type {Array<[number, number]>} */
+  const out = [];
+  for (let dy = start; dy <= end; dy++) {
+    for (let dx = start; dx <= end; dx++) out.push([dx, dy]);
+  }
+  return out;
+}
+
+/**
+ * Determina si la coordenada de lienzo `(x, y)` pertenece al patrón de pincel activo.
+ * Cuando se pasa `(anchorX, anchorY, brushSize)`, la fase queda anclada a la esquina
+ * superior-izquierda del trazo inicial para evitar desfases al mover el cursor.
+ * @param {number} x
+ * @param {number} y
+ * @param {string} [pattern]
+ * @param {number} [anchorX=0]
+ * @param {number} [anchorY=0]
+ * @param {number} [brushSize=1]
+ * @returns {boolean}
+ */
+export function matchesBrushPattern(x, y, pattern, anchorX = 0, anchorY = 0, brushSize = 1) {
+  if (!pattern || pattern === "solid") return true;
+  const ux = x - anchorX;
+  const uy = y - anchorY;
+  if (pattern === "checker") return ((ux + uy) & 1) === 0;
+  if (pattern === "diag") {
+    const shift = Math.max(0, Math.round(Number(brushSize) || 1) - 1);
+    return (((ux + uy - shift) % 3) + 3) % 3 === 0;
+  }
+  if (pattern === "diag2") return (((ux - uy) % 3) + 3) % 3 === 0;
+  if (pattern === "dots") return (ux & 1) === 0 && (uy & 1) === 0;
+  return true;
+}
+
 /**
  * Normaliza la lista de pinceles persistida.
  * @param {any} parsed

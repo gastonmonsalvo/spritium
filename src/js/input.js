@@ -24,7 +24,7 @@ import {
   syncSymmetryControlsUI,
   closeMobileDrawers,
 } from "./ui/index.js";
-import { getVisibleSymmetryAxesFlags, hitTestSymmetryHandle } from "./canvas/symmetryDragCore.js";
+import { ALT_CENTER_SHAPE_TOOLS, getVisibleSymmetryAxesFlags, hitTestSymmetryHandle } from "./canvas/symmetryDragCore.js";
 import { highlightCurrentSwatch, syncCanvasColorsToPalette } from "./workspace/paletteManager.js";
 import { closeCanvasContextMenu, openCanvasContextMenu } from "./ui/canvasContextMenu.js";
 import { getActiveFocusZone, performUndo, performRedo, setupKeyboardShortcuts } from "./keyboardShortcuts.js";
@@ -191,7 +191,7 @@ function handleCanvasMouseDown(e, canvas, ptr) {
   if (
     e.button === 0 &&
     !state.isMovingSymmetryAxis &&
-    (state.currentTool === "move" || (e.altKey && !e.ctrlKey && !e.shiftKey && !ALT_SELECTION_TOOLS.has(state.currentTool)))
+    (state.currentTool === "move" || (e.altKey && !e.ctrlKey && !e.shiftKey && !ALT_SELECTION_TOOLS.has(state.currentTool) && !ALT_CENTER_SHAPE_TOOLS.has(state.currentTool)))
   ) {
     const hitGuide = findRulerGuideHit(e, canvas);
     if (hitGuide) {
@@ -281,7 +281,7 @@ function handleCanvasMouseMove(e, canvas, ptr) {
   }
   const altResizeCursor = ptr.canvasResizeDrag?.getHoverCursor?.(e);
   const altGuideHover =
-    !altResizeCursor && e.altKey && !e.ctrlKey && !e.shiftKey && !state.isMovingSymmetryAxis && !ALT_SELECTION_TOOLS.has(state.currentTool)
+    !altResizeCursor && e.altKey && !e.ctrlKey && !e.shiftKey && !state.isMovingSymmetryAxis && !ALT_SELECTION_TOOLS.has(state.currentTool) && !ALT_CENTER_SHAPE_TOOLS.has(state.currentTool)
       ? findRulerGuideHit(e, canvas)
       : null;
   const symIntent = !altResizeCursor && !altGuideHover ? resolveSymmetryDragIntent(e, canvas) : null;
@@ -567,8 +567,10 @@ export function setupMouseEvents(canvas) {
     if (ptr.isPanning && ptr.panStart) { updatePanScroll(e, ptr, null); return; }
     if (!ptr.isMouseDown || ptr.mouseButton === 1 || e.target === canvas) return;
     if (state.freeTransform) { const { rawX, rawY } = getFloatGridCoordinates(e, canvas); ptr.ftController.onMove({ rawX, rawY, event: e }); return; }
-    if (!ptr.activeStrategy || (state.currentTool !== "move" && state.tiledMode === "none")) return;
-    const { x, y } = getGridCoordinates(e, canvas, { unclampedTiled: state.tiledMode !== "none", unclamped: state.currentTool === "move" });
+    if (!ptr.activeStrategy) return;
+    const isShapeOrMove = state.currentTool === "move" || ALT_CENTER_SHAPE_TOOLS.has(state.currentTool);
+    const { x, y } = getGridCoordinates(e, canvas, { unclampedTiled: state.tiledMode !== "none", unclamped: isShapeOrMove });
+    state.cursorPos = { x, y };
     ptr.activeStrategy.onMove({ x, y, button: ptr.mouseButton, event: e });
   });
   const clearTouchPointer = (e) => {
@@ -583,14 +585,24 @@ export function setupMouseEvents(canvas) {
   };
   window.addEventListener("pointerup", (e) => { clearTouchPointer(e); if (canvasResizeDrag.onUp()) return; handleWindowMouseUp(e, canvas, ptr); }, { capture: true });
   window.addEventListener("pointercancel", (e) => { clearTouchPointer(e); canvasResizeDrag.cancel(); handleWindowMouseUp(e, canvas, ptr); }, { capture: true });
+  const refreshActiveDragOnModifier = (e) => {
+    if (e.key === "Alt" && (ptr.isMouseDown || ALT_CENTER_SHAPE_TOOLS.has(state.currentTool))) {
+      e.preventDefault();
+    }
+    if ((e.key === "Alt" || e.key === "Shift") && ptr.isMouseDown && ptr.activeStrategy && state.cursorPos) {
+      ptr.activeStrategy.onMove({ x: state.cursorPos.x, y: state.cursorPos.y, button: ptr.mouseButton, event: e });
+    }
+  };
   window.addEventListener("keydown", (e) => {
     if (e.key === "Control") setDistanceMeasureActive(true);
     if (e.key === "Escape") canvasResizeDrag.cancel();
+    refreshActiveDragOnModifier(e);
   });
   window.addEventListener("keyup", (e) => {
     if (e.key === "Control") setDistanceMeasureActive(false);
+    refreshActiveDragOnModifier(e);
   });
-  window.addEventListener("blur", () => { canvasResizeDrag.cancel(); setDistanceMeasureActive(false); touchPointers.clear(); pinchState = null; wasPinching = false; touchStrokePendingUndo = false; ptr.isMouseDown = false; ptr.activeStrategy = null; state.activeGuideDrag = null; ptr.ftController.onUp(); });
+  window.addEventListener("blur", () => { canvasResizeDrag.cancel(); setDistanceMeasureActive(false); touchPointers.clear(); pinchState = null; wasPinching = false; touchStrokePendingUndo = false; ptr.isMouseDown = false; ptr.activeStrategy = null; state.activeGuideDrag = null; state.patternAnchor = null; ptr.ftController.onUp(); });
 
   // Arrastrar desde #rulerTop o #rulerLeft para crear/mover guías (clic derecho o soltar fuera quita la guía)
   const bindRulerGuideEvents = (rulerId, axis) => {

@@ -66,7 +66,13 @@ export function setBrushPattern(patternId) {
   setBrushSize(state.brushSize, false);
   notify("brushes:active");
   const patObj = BUILTIN_BRUSH_PATTERNS.find((p) => p.id === state.activeBrushPattern);
-  emitStatus(patObj ? { key: patObj.labelKey } : { key: "brush.pat_solid" });
+  emitStatus(
+    patObj
+      ? { key: patObj.labelKey }
+      : state.activeBrushPattern === "diag2"
+        ? { key: "brush.pat_diag2" }
+        : { key: "brush.pat_solid" },
+  );
 }
 
 /**

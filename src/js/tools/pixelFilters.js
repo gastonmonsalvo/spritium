@@ -68,12 +68,14 @@ function createMulberry32(seed) {
  */
 export function applyJumbleAt(cx, cy, brushSize = state.brushSize) {
   const { w: gw, h: gh } = getGridDims();
-  const radius = Math.max(1, Math.floor(Math.max(1, brushSize) / 2));
+  const size = Math.max(2, Math.min(256, Math.round(Number(brushSize) || 3)));
+  const start = -Math.floor((size - 1) / 2);
+  const end = start + size - 1;
   const coords = [];
   const vals = [];
 
-  for (let dy = -radius; dy <= radius; dy++) {
-    for (let dx = -radius; dx <= radius; dx++) {
+  for (let dy = start; dy <= end; dy++) {
+    for (let dx = start; dx <= end; dx++) {
       const x = wrapCoordX(cx + dx, gw);
       const y = wrapCoordY(cy + dy, gh);
       if (x < 0 || x >= gw || y < 0 || y >= gh) continue;
@@ -106,14 +108,16 @@ export function applyJumbleAt(cx, cy, brushSize = state.brushSize) {
  */
 export function applyBlurAt(cx, cy, brushSize = state.brushSize) {
   const { w: gw, h: gh } = getGridDims();
-  const radius = Math.max(0, Math.floor(Math.max(1, brushSize) / 2));
+  const size = Math.max(1, Math.min(256, Math.round(Number(brushSize) || 1)));
+  const start = -Math.floor((size - 1) / 2);
+  const end = start + size - 1;
 
   const paletteEntries = buildPaletteColorEntries();
   if (paletteEntries.length === 0) return;
 
   const updates = [];
-  for (let dy = -radius; dy <= radius; dy++) {
-    for (let dx = -radius; dx <= radius; dx++) {
+  for (let dy = start; dy <= end; dy++) {
+    for (let dx = start; dx <= end; dx++) {
       const x = wrapCoordX(cx + dx, gw);
       const y = wrapCoordY(cy + dy, gh);
       if (x < 0 || x >= gw || y < 0 || y >= gh) continue;
@@ -165,15 +169,17 @@ export function applyNoiseAt(
   mode = state.noiseBrushMode || "monochrome",
 ) {
   const { w: gw, h: gh } = getGridDims();
-  const radius = Math.max(0, Math.floor(Math.max(1, brushSize) / 2));
+  const size = Math.max(1, Math.min(256, Math.round(Number(brushSize) || 1)));
+  const start = -Math.floor((size - 1) / 2);
+  const end = start + size - 1;
   const entries = buildPaletteColorEntries({ withOklab: true });
   if (!entries.length) return;
 
   const updates = [];
   const randomDelta = () => (Math.random() < 0.5 ? -1 : 1) * (28 + Math.random() * 64);
 
-  for (let dy = -radius; dy <= radius; dy++) {
-    for (let dx = -radius; dx <= radius; dx++) {
+  for (let dy = start; dy <= end; dy++) {
+    for (let dx = start; dx <= end; dx++) {
       const x = wrapCoordX(cx + dx, gw);
       const y = wrapCoordY(cy + dy, gh);
       if (x < 0 || x >= gw || y < 0 || y >= gh) continue;

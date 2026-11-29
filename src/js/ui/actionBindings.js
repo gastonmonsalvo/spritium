@@ -272,7 +272,6 @@ export function registerAppActions() {
     closeCustomResModal: () => document.getElementById("customResModal")?.classList.remove("open"),
     applyCustomResPresetSelection: ui.applyCustomResPresetSelection,
     syncCustomResModalUI: ui.syncCustomResModalUI,
-    toggleCustomResScaleInfo: () => ui.toggleResolutionScaleInfo("customResScaleInfo", "btnToggleCustomResScaleInfo"),
     swapCustomResDims: () => ui.swapResolutionInputs("customResW", "customResH", "customResScaleInfo", ui.syncCustomResModalUI),
     submitCustomResModal: () => {
       const check = ui.validateResolutionInputs("customResW", "customResH", "customResError");

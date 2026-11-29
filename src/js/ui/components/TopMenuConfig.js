@@ -6,6 +6,7 @@
 import {
   SQUARE_RESOLUTION_PRESETS,
   MENU_SCENE_RESOLUTION_PRESETS,
+  RESOLUTION_PRESET_GROUPS,
 } from "../../core/resolutionPresetsCore.js";
 
 export const RESOLUTION_PRESETS = SQUARE_RESOLUTION_PRESETS;
@@ -65,14 +66,20 @@ export const TOP_MENU_ITEMS = [
             arg: size,
           })),
           { divider: true },
-          ...MENU_SCENE_RESOLUTION_PRESETS.map((p) => ({
-            id: p.id,
-            labelText: `${p.w}×${p.h} px`,
-            shortcut: p.aspect,
-            action: "changeResolution",
-            args: [p.w, p.h],
-          })),
-          { divider: true },
+          {
+            icon: "monitor",
+            labelKey: "menu.canvas.more_resolutions",
+            submenu: RESOLUTION_PRESET_GROUPS.filter((g) => g.id !== "ratio1x1").flatMap((g, idx) => {
+              const header = { groupLabelKey: g.labelKey };
+              const items = g.presets.map((p) => ({
+                labelText: `${p.w}×${p.h} px`,
+                shortcut: p.aspect,
+                action: "changeResolution",
+                args: [p.w, p.h],
+              }));
+              return idx > 0 ? [{ divider: true }, header, ...items] : [header, ...items];
+            }),
+          },
           { id: "btnResCustom", labelKey: "menu.canvas.custom_res", action: "openCustomResModal" },
         ],
       },
@@ -153,8 +160,8 @@ export const TOP_MENU_ITEMS = [
           { id: "menuMirrorV", icon: "flip-vertical-2", labelKey: "menu.view.mirror_v", action: "toggleMirrorV", shortcut: "Y" },
           { id: "menuMirrorDiagMain", icon: "slash", labelKey: "menu.view.mirror_diag_main", action: "toggleMirrorDiagMain" },
           { id: "menuMirrorDiagAnti", icon: "slash", labelKey: "menu.view.mirror_diag_anti", action: "toggleMirrorDiagAnti" },
-          { id: "menuMirrorRadial90", icon: "refresh-cw", labelKey: "menu.view.mirror_r90", action: "toggleMirrorRadial", arg: "rot90" },
-          { id: "menuMirrorRadial45", icon: "sparkles", labelKey: "menu.view.mirror_r45", action: "toggleMirrorRadial", arg: "oct45" },
+          { id: "menuMirrorRadial90", icon: "radial-90", labelKey: "menu.view.mirror_r90", action: "toggleMirrorRadial", arg: "rot90" },
+          { id: "menuMirrorRadial45", icon: "radial-45", labelKey: "menu.view.mirror_r45", action: "toggleMirrorRadial", arg: "oct45" },
           { divider: true },
           { active: true, icon: "square", labelKey: "menu.view.tiled_none", action: "setTiledMode", arg: "none", attrs: { "data-tiled-mode": "none" } },
           { icon: "grid-2x2", labelKey: "menu.view.tiled_both", action: "setTiledMode", arg: "both", attrs: { "data-tiled-mode": "both" } },

@@ -11,6 +11,7 @@ import {
   getSymmetryPoints,
 } from "../core/state.js";
 import { renderAll } from "../canvas/canvas.js";
+import { getBrushShapeOffsets, matchesBrushPattern } from "./customBrushCore.js";
 import {
   getActiveRegion,
   isInsideSelection,
@@ -103,15 +104,6 @@ export function getBrushOffsets(size = state.brushSize) {
  * @param {number} colorIndex
  * @param {number} [brushSize=state.brushSize]
  */
-function matchesBrushPattern(x, y, pattern) {
-  if (!pattern || pattern === "solid") return true;
-  if (pattern === "checker") return ((x + y) & 1) === 0;
-  if (pattern === "diag") return (((x + y) % 3) + 3) % 3 === 0;
-  if (pattern === "diag2") return (((x - y) % 3) + 3) % 3 === 0;
-  if (pattern === "dots") return (x & 1) === 0 && (y & 1) === 0;
-  return true;
-}
-
 function resolveColorIndexForHex(hex) {
   const norm = String(hex || "").toLowerCase();
   for (const [k, v] of Object.entries(state.paletteMap)) {
@@ -136,10 +128,10 @@ const BRUSH_PATTERN_TOOLS = new Set(["pencil", "line", "rect", "circle", "triang
 export function plotBrushWithMirror(cx, cy, colorIndex, brushSize = state.brushSize) {
   const allowBrushPattern = BRUSH_PATTERN_TOOLS.has(state.currentTool);
 
-  if (colorIndex !== 0 && allowBrushPattern && state.activeCustomBrushId) {
+  if (allowBrushPattern && state.activeCustomBrushId) {
     const brush = (state.customBrushes || []).find((b) => b.id === state.activeCustomBrushId);
     if (brush?.pixels?.length) {
-      const useOrigColor = state.customBrushMode === "color";
+      const useOrigColor = colorIndex !== 0 && state.customBrushMode === "color";
       const bw = Math.max(1, Number(brush.w) || 1);
       const bh = Math.max(1, Number(brush.h) || 1);
       const nativeSize = Math.max(bw, bh);
@@ -184,10 +176,23 @@ export function plotBrushWithMirror(cx, cy, colorIndex, brushSize = state.brushS
   }
 
   const pat = allowBrushPattern ? (state.activeBrushPattern || "solid") : "solid";
+  const shape = allowBrushPattern && pat === "solid" ? (state.brushShape || "square") : "square";
   const { start, end, size } = getBrushOffsets(brushSize);
+  const anchorX = state.patternAnchor ? state.patternAnchor.x : cx + start;
+  const anchorY = state.patternAnchor ? state.patternAnchor.y : cy + start;
   if (size <= 1) {
-    if (colorIndex === 0 || matchesBrushPattern(cx, cy, pat)) {
+    if (matchesBrushPattern(cx, cy, pat, anchorX, anchorY, size)) {
       plotWithMirror(cx, cy, colorIndex);
+    }
+    return;
+  }
+  if (shape !== "square") {
+    for (const [dx, dy] of getBrushShapeOffsets(size, shape)) {
+      const px = cx + dx;
+      const py = cy + dy;
+      if (matchesBrushPattern(px, py, pat, anchorX, anchorY, size)) {
+        plotWithMirror(px, py, colorIndex);
+      }
     }
     return;
   }
@@ -195,7 +200,7 @@ export function plotBrushWithMirror(cx, cy, colorIndex, brushSize = state.brushS
     for (let dx = start; dx <= end; dx++) {
       const px = cx + dx;
       const py = cy + dy;
-      if (colorIndex === 0 || matchesBrushPattern(px, py, pat)) {
+      if (matchesBrushPattern(px, py, pat, anchorX, anchorY, size)) {
         plotWithMirror(px, py, colorIndex);
       }
     }

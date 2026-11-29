@@ -101,8 +101,8 @@
   display: none;
   position: absolute;
   top: -4px;
-  left: calc(100% + 1px);
-  min-width: 196px;
+  left: calc(100% + 2px);
+  min-width: 210px;
   background: var(--bg-panel);
   border: 1px solid var(--border-subtle);
   border-radius: 6px;
@@ -111,6 +111,82 @@
   z-index: 130;
   flex-direction: column;
   gap: 2px;
+}
+
+.menu-submenu .menu-submenu {
+  min-width: 220px;
+  max-height: min(64vh, 330px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  z-index: 140;
+}
+
+.menu-submenu .menu-submenu > * {
+  flex-shrink: 0;
+}
+
+.menu-submenu .menu-submenu-item::after {
+  content: "";
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  right: -6px;
+  width: 8px;
+}
+
+.menu-submenu .menu-submenu.has-scroll-top::before {
+  content: "";
+  position: sticky;
+  top: -4px;
+  bottom: auto;
+  left: 0;
+  right: 0;
+  width: auto;
+  height: 14px;
+  margin-bottom: -14px;
+  flex-shrink: 0;
+  pointer-events: none;
+  z-index: 2;
+  background: linear-gradient(to bottom, var(--bg-panel) 25%, transparent);
+}
+
+.menu-submenu .menu-submenu.has-scroll-bottom::after {
+  content: "▾";
+  position: sticky;
+  bottom: -4px;
+  left: 0;
+  right: 0;
+  height: 22px;
+  margin-top: -22px;
+  flex-shrink: 0;
+  pointer-events: none;
+  z-index: 2;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 1px;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--text-secondary);
+  background: linear-gradient(to bottom, transparent, var(--bg-panel) 74%);
+}
+
+.menu-group-header {
+  padding: 5px 8px 2px;
+  font-size: 9.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+.menu-submenu > .menu-group-header:not(:first-child) {
+  margin-top: 3px;
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 6px;
 }
 
 .menu-submenu::before {

@@ -84,8 +84,17 @@ export function drawAdaptivePixelGrid(ctx, layersToDraw, w, h, cellSize, tilesX,
 
   const screenPixelSize = cellSize * zoom;
   const avgLum = estimateCanvasLuminance(layersToDraw, w, h);
-  const gridRgb = avgLum > 0.52 ? "15, 23, 42" : "255, 255, 255";
-  const blockAlpha = avgLum > 0.52 ? 0.38 : 0.28;
+  const baseAutoColor = state.baseGridConfig?.autoColor !== false;
+  const manualBaseHex = String(state.baseGridConfig?.color || "#38bdf8").trim();
+  const manualBaseRgb = !baseAutoColor ? parseColorToRgb(manualBaseHex) : null;
+  const manualAlphaScale =
+    !baseAutoColor && /^#[0-9a-f]{8}$/i.test(manualBaseHex)
+      ? Math.max(0.15, parseInt(manualBaseHex.slice(7, 9), 16) / 255)
+      : 1;
+  const gridRgb = manualBaseRgb
+    ? `${manualBaseRgb[0]}, ${manualBaseRgb[1]}, ${manualBaseRgb[2]}`
+    : (avgLum > 0.52 ? "15, 23, 42" : "255, 255, 255");
+  const blockAlpha = Number(((manualBaseRgb ? 0.42 : (avgLum > 0.52 ? 0.38 : 0.28)) * manualAlphaScale).toFixed(3));
   const maxDim = Math.max(w, h);
 
   const layers = [];
@@ -109,7 +118,7 @@ export function drawAdaptivePixelGrid(ctx, layersToDraw, w, h, cellSize, tilesX,
       addStep(screenPixelSize >= 6.5 ? 2 : 4, blockAlpha * 0.55);
       addStep(8, blockAlpha);
     } else {
-      const fineAlpha = Math.min(0.26, (avgLum > 0.52 ? 0.16 : 0.13) + (screenPixelSize - 8) * 0.01);
+      const fineAlpha = Math.min(0.32, ((manualBaseRgb ? 0.2 : (avgLum > 0.52 ? 0.16 : 0.13)) + (screenPixelSize - 8) * 0.01) * manualAlphaScale);
       addStep(1, Number(fineAlpha.toFixed(3)));
       addStep(8, blockAlpha);
     }

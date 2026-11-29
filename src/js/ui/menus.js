@@ -189,35 +189,6 @@ export function setupTopMenu() {
     topMenu.querySelectorAll(".menu-submenu-item.submenu-open").forEach((s) => s.classList.remove("submenu-open"));
   };
 
-  topMenu.querySelectorAll(".menu-submenu-item").forEach((subItem) => {
-    const subMenu = /** @type {HTMLElement | null} */ (subItem.querySelector(":scope > .menu-submenu"));
-    const triggerBtn = subItem.querySelector(":scope > .menu-action");
-    const fitSubmenu = () => {
-      if (!subMenu) return;
-      subMenu.classList.remove("submenu-flip-left");
-      const vw = typeof window !== "undefined" ? window.innerWidth : 0;
-      if (!vw || vw <= 860) return;
-      const r = subMenu.getBoundingClientRect();
-      if (r.right > vw - 8) subMenu.classList.add("submenu-flip-left");
-    };
-    subItem.addEventListener("mouseenter", fitSubmenu);
-    subItem.addEventListener("focusin", fitSubmenu);
-    triggerBtn?.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const isMobile = typeof window !== "undefined" && window.innerWidth <= 860;
-      if (isMobile) {
-        subItem.classList.toggle("submenu-open");
-      } else {
-        topMenu.querySelectorAll(".menu-submenu-item.submenu-open").forEach((s) => {
-          if (s !== subItem) s.classList.remove("submenu-open");
-        });
-        subItem.classList.add("submenu-open");
-        fitSubmenu();
-      }
-    });
-  });
-
   const syncDropdownScrollHints = (dropdown) => {
     if (!dropdown) return;
     const canScroll = dropdown.scrollHeight > dropdown.clientHeight + 4;
@@ -227,6 +198,45 @@ export function setupTopMenu() {
       canScroll && dropdown.scrollHeight - dropdown.scrollTop - dropdown.clientHeight > 4,
     );
   };
+
+  topMenu.querySelectorAll(".menu-submenu-item").forEach((subItem) => {
+    const subMenu = /** @type {HTMLElement | null} */ (subItem.querySelector(":scope > .menu-submenu"));
+    const triggerBtn = subItem.querySelector(":scope > .menu-action");
+    subMenu?.addEventListener("scroll", () => syncDropdownScrollHints(subMenu), { passive: true });
+    const fitSubmenu = () => {
+      if (!subMenu) return;
+      subMenu.classList.remove("submenu-flip-left");
+      subMenu.style.top = "";
+      const vw = typeof window !== "undefined" ? window.innerWidth : 0;
+      const vh = typeof window !== "undefined" ? window.innerHeight : 0;
+      if (vw && vw > 860) {
+        const r = subMenu.getBoundingClientRect();
+        if (r.right > vw - 8) subMenu.classList.add("submenu-flip-left");
+        if (vh && r.bottom > vh - 10) {
+          const shiftUp = Math.min(r.top - 8, r.bottom - (vh - 10));
+          if (shiftUp > 0) subMenu.style.top = `${Math.round(-4 - shiftUp)}px`;
+        }
+      }
+      syncDropdownScrollHints(subMenu);
+    };
+    subItem.addEventListener("mouseenter", fitSubmenu);
+    subItem.addEventListener("focusin", fitSubmenu);
+    triggerBtn?.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const isMobile = typeof window !== "undefined" && window.innerWidth <= 860;
+      if (isMobile) {
+        subItem.classList.toggle("submenu-open");
+        syncDropdownScrollHints(subMenu);
+      } else {
+        topMenu.querySelectorAll(".menu-submenu-item.submenu-open").forEach((s) => {
+          if (s !== subItem && !s.contains(subItem)) s.classList.remove("submenu-open");
+        });
+        subItem.classList.add("submenu-open");
+        fitSubmenu();
+      }
+    });
+  });
 
   items.forEach((item) => {
     const dropdown = /** @type {HTMLElement | null} */ (item.querySelector(".menu-dropdown"));

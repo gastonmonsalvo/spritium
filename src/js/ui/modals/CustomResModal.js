@@ -47,11 +47,7 @@ export function renderCustomResModal() {
           </div>
         </div>
         <div id="customResError" class="modal-validation-error" role="alert" style="display: none"></div>
-        <button type="button" id="btnToggleCustomResScaleInfo" class="tool-btn res-scale-toggle-btn" data-action="toggleCustomResScaleInfo" aria-expanded="false" aria-controls="customResScaleInfo">
-          <span id="customResScaleToggleLabel">1:1 · <span data-i18n="res.toggle_scale_info">${escapeHtml(i18n.t("res.toggle_scale_info"))}</span></span>
-          <i data-lucide="chevron-down" class="ui-icon-sm"></i>
-        </button>
-        <div id="customResScaleInfo" class="res-scale-info-box" style="display: none">
+        <div id="customResScaleInfo" class="res-scale-info-box">
           ${renderIntegerScalingReportHtml(64, 64)}
         </div>
         <div class="modal-actions">

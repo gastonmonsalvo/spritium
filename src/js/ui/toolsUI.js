@@ -13,6 +13,7 @@ import {
   BRUSH_SIZE_TOOLS,
   TOOL_BUTTON_IDS,
   computeMinBrushSize,
+  computeBrushSizeStep,
   clampBrushSize,
   normalizeLineMode,
   clampCurveControlPoints,
@@ -81,21 +82,31 @@ export function getMinBrushSize() {
  */
 export function setBrushSize(size, announce = true) {
   const minSize = getMinBrushSize();
-  const clamped = clampBrushSize(size, minSize);
+  const step = computeBrushSizeStep({
+    currentTool: state.currentTool,
+    activeCustomBrushId: state.activeCustomBrushId,
+    activeBrushPattern: state.activeBrushPattern,
+  });
+  const clamped = clampBrushSize(size, minSize, step, state.brushSize);
   state.brushSize = clamped;
 
   const numInput = typeof document !== "undefined" ? document.getElementById("brushSizeNumber") : null;
   if (numInput) {
     numInput.min = String(minSize);
+    numInput.max = step === 2 ? "255" : "256";
+    numInput.step = String(step);
     if (Number(numInput.value) !== clamped) {
       numInput.value = String(clamped);
     }
   }
 
   const slider = typeof document !== "undefined" ? document.getElementById("brushSizeInput") : null;
-  const sliderVal = Math.min(64, clamped);
+  const maxSlider = step === 2 ? 63 : 64;
+  const sliderVal = Math.min(maxSlider, clamped);
   if (slider) {
     slider.min = String(minSize);
+    slider.max = String(maxSlider);
+    slider.step = String(step);
     if (Number(slider.value) !== sliderVal) {
       slider.value = String(sliderVal);
     }
@@ -105,6 +116,7 @@ export function setBrushSize(size, announce = true) {
     setStatus({ key: "log.brush_size", params: { size: clamped } });
   }
   notify("polygon:refreshPreview");
+  if (state.showPixelCursor) renderAll();
 }
 
 /** Cambia el modo de la herramienta de línea (straight o curve).
@@ -148,6 +160,7 @@ export function setLineStyle(style) {
   };
   setStatus({ key: "log.line_style", params: { style: i18n.t(`log.line_style_${state.lineStyle}`) } });
   notify("polygon:refreshPreview");
+  if (state.showPixelCursor) renderAll();
 }
 
 /**
@@ -568,6 +581,7 @@ export function initToolOptionsControls() {
       state.sprayDensity = pct / 100;
       sprayInput.value = String(pct);
       if (announce) setStatus({ key: "log.spray_density", params: { pct } });
+      if (state.showPixelCursor) renderAll();
     };
     sprayInput.value = String(Math.round(Math.max(0.1, Math.min(1, Number(state.sprayDensity ?? 0.3))) * 100));
     sprayInput.addEventListener("input", () => syncSpray(false));

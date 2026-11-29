@@ -186,6 +186,35 @@ export function renderPreferencesModal() {
                   ${colorPickers}
                 </div>
               </div>
+              <div style="border-top: 1px solid var(--border-subtle); padding-top: 10px; margin-top: 4px; display: flex; flex-direction: column; gap: 7px;">
+                <label class="checkbox-label" style="display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--text-primary);">
+                  <input type="checkbox" id="chkPrefShowGridCoords" />
+                  <span data-i18n="pref.show_grid_coords">${escapeHtml(i18n.t("pref.show_grid_coords"))}</span>
+                </label>
+                <div style="display: flex; flex-direction: column; gap: 6px; padding-left: 22px;">
+                  <div style="display: flex; align-items: center; gap: 16px;">
+                    <label class="checkbox-label" style="display: flex; align-items: center; gap: 6px;">
+                      <input type="checkbox" id="chkPrefGridCoordsGuides" />
+                      <span data-i18n="pref.grid_coords_guides">${escapeHtml(i18n.t("pref.grid_coords_guides"))}</span>
+                    </label>
+                    <label class="checkbox-label" style="display: flex; align-items: center; gap: 6px;">
+                      <input type="checkbox" id="chkPrefGridCoordsBadge" />
+                      <span data-i18n="pref.grid_coords_badge">${escapeHtml(i18n.t("pref.grid_coords_badge"))}</span>
+                    </label>
+                  </div>
+                  ${renderRangeRow({ id: "prefGridCoordsOpacity", valId: "prefGridCoordsOpacityVal", labelKey: "pref.opacity", min: 5, max: 60, step: 5, value: 14, valText: "14%", valWidth: "46px", rangeWidth: "120px" })}
+                  <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
+                    <span data-i18n="pref.grid_coords_color">${escapeHtml(i18n.t("pref.grid_coords_color"))}</span>
+                    <div style="display: flex; align-items: center; gap: 10px;">
+                      <label class="checkbox-label" style="display: flex; align-items: center; gap: 5px; font-size: 11px;">
+                        <input type="checkbox" id="chkPrefGridCoordsAutoColor" />
+                        <span data-i18n="pref.custom_grid_auto_color">${escapeHtml(i18n.t("pref.custom_grid_auto_color"))}</span>
+                      </label>
+                      <button type="button" id="prefGridCoordsColorBtn" class="rgba-picker-btn" style="width: 28px; height: 22px;"></button>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </section>
 
             <section class="pref-panel" data-pref-panel="canvas">
@@ -207,7 +236,17 @@ export function renderPreferencesModal() {
                   <span style="color: var(--text-secondary);">px</span>
                 </div>
               </div>
-              <div style="padding-left: 22px;">
+              <div style="display: flex; flex-direction: column; gap: 6px; padding-left: 22px;">
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
+                  <span data-i18n="pref.base_grid_color">${escapeHtml(i18n.t("pref.base_grid_color"))}</span>
+                  <div style="display: flex; align-items: center; gap: 10px;">
+                    <label class="checkbox-label" style="display: flex; align-items: center; gap: 5px; font-size: 11px;">
+                      <input type="checkbox" id="chkPrefBaseGridAutoColor" />
+                      <span data-i18n="pref.custom_grid_auto_color">${escapeHtml(i18n.t("pref.custom_grid_auto_color"))}</span>
+                    </label>
+                    <button type="button" id="prefBaseGridColorBtn" class="rgba-picker-btn" style="width: 28px; height: 22px;"></button>
+                  </div>
+                </div>
                 ${renderRangeRow({ id: "prefCheckerContrast", valId: "prefCheckerContrastVal", labelKey: "pref.checker_contrast", min: 4, max: 64, step: 2, value: 14, valText: "14", valWidth: "46px", rangeWidth: "120px" })}
               </div>
               <label class="checkbox-label" style="display: flex; align-items: center; gap: 8px;">
@@ -258,34 +297,6 @@ export function renderPreferencesModal() {
                   </select>
                 </div>
               </div>
-              <label class="checkbox-label" style="display: flex; align-items: center; gap: 8px;">
-                <input type="checkbox" id="chkPrefShowGridCoords" />
-                <span data-i18n="pref.show_grid_coords">${escapeHtml(i18n.t("pref.show_grid_coords"))}</span>
-              </label>
-              <div style="display: flex; flex-direction: column; gap: 6px; padding-left: 22px;">
-                <div style="display: flex; align-items: center; gap: 16px;">
-                  <label class="checkbox-label" style="display: flex; align-items: center; gap: 6px;">
-                    <input type="checkbox" id="chkPrefGridCoordsGuides" />
-                    <span data-i18n="pref.grid_coords_guides">${escapeHtml(i18n.t("pref.grid_coords_guides"))}</span>
-                  </label>
-                  <label class="checkbox-label" style="display: flex; align-items: center; gap: 6px;">
-                    <input type="checkbox" id="chkPrefGridCoordsBadge" />
-                    <span data-i18n="pref.grid_coords_badge">${escapeHtml(i18n.t("pref.grid_coords_badge"))}</span>
-                  </label>
-                </div>
-                ${renderRangeRow({ id: "prefGridCoordsOpacity", valId: "prefGridCoordsOpacityVal", labelKey: "pref.opacity", min: 5, max: 60, step: 5, value: 14, valText: "14%", valWidth: "46px", rangeWidth: "120px" })}
-                <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
-                  <span data-i18n="pref.grid_coords_color">${escapeHtml(i18n.t("pref.grid_coords_color"))}</span>
-                  <div style="display: flex; align-items: center; gap: 10px;">
-                    <label class="checkbox-label" style="display: flex; align-items: center; gap: 5px; font-size: 11px;">
-                      <input type="checkbox" id="chkPrefGridCoordsAutoColor" />
-                      <span data-i18n="pref.custom_grid_auto_color">${escapeHtml(i18n.t("pref.custom_grid_auto_color"))}</span>
-                    </label>
-                    <button type="button" id="prefGridCoordsColorBtn" class="rgba-picker-btn" style="width: 28px; height: 22px;"></button>
-                  </div>
-                </div>
-              </div>
-
               <div style="border-top: 1px solid var(--border-subtle); padding-top: 10px; margin-top: 4px; display: flex; flex-direction: column; gap: 7px;">
                 <label class="checkbox-label" style="display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--text-primary);">
                   <input type="checkbox" id="chkPrefCustomGrid" />

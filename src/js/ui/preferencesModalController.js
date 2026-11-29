@@ -96,6 +96,11 @@ export function syncPreferencesModalControls() {
   setText("prefCheckerContrastVal", String(chkContrast));
   const bgStepWrap = document.getElementById("prefBaseGridStepWrap");
   if (bgStepWrap) bgStepWrap.style.display = bgCfg.mode === "fixed" ? "inline-flex" : "none";
+  const bgAuto = bgCfg.autoColor !== false;
+  setChecked("chkPrefBaseGridAutoColor", bgAuto);
+  syncSwatchButton("prefBaseGridColorBtn", bgCfg.color || "#38bdf8");
+  const bgColorBtnSync = document.getElementById("prefBaseGridColorBtn");
+  if (bgColorBtnSync) bgColorBtnSync.style.opacity = bgAuto ? "0.45" : "1";
   setChecked("chkPrefShowCenterGuides", state.showCenterGuides !== false);
   setChecked("chkPrefShowCenterRulerMarks", state.showCenterRulerMarks !== false);
   setChecked("chkPrefShowRulers", state.showRulers !== false);
@@ -493,6 +498,27 @@ export function initPreferencesModal() {
     });
   };
   bindBaseStep("prefBaseGridStepX", "stepX");
+  bindCheck("chkPrefBaseGridAutoColor", (v) => {
+    ensureBaseGrid().autoColor = v;
+    const btn = document.getElementById("prefBaseGridColorBtn");
+    if (btn) btn.style.opacity = v ? "0.45" : "1";
+  });
+  const bgColorBtn = document.getElementById("prefBaseGridColorBtn");
+  bgColorBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const curHex = state.baseGridConfig?.color || "#38bdf8";
+    openCustomRgbaPopover(bgColorBtn, curHex, (newHex) => {
+      const cfgBg = ensureBaseGrid();
+      cfgBg.color = newHex;
+      cfgBg.autoColor = false;
+      const autoEl = /** @type {HTMLInputElement|null} */ (document.getElementById("chkPrefBaseGridAutoColor"));
+      if (autoEl) autoEl.checked = false;
+      bgColorBtn.style.opacity = "1";
+      syncSwatchButton("prefBaseGridColorBtn", newHex);
+      saveUserPreferences();
+      renderAll();
+    });
+  });
   bindBaseStep("prefBaseGridStepY", "stepY");
   const chkContrastEl = /** @type {HTMLInputElement|null} */ (document.getElementById("prefCheckerContrast"));
   chkContrastEl?.addEventListener("input", () => {

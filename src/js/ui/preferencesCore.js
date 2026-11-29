@@ -86,6 +86,8 @@ export const DEFAULT_USER_PREFS = Object.freeze({
     stepX: 8,
     stepY: 8,
     checkerContrast: 14,
+    autoColor: true,
+    color: "#38bdf8",
   }),
   rulerConfig: Object.freeze({
     mode: "auto",
@@ -225,6 +227,8 @@ export function normalizeUserPreferences(raw) {
       stepX: Math.max(1, Math.min(128, Math.round(Number(bgrid.stepX ?? bgrid.step ?? DEFAULT_USER_PREFS.baseGridConfig.stepX) || 8))),
       stepY: Math.max(1, Math.min(128, Math.round(Number(bgrid.stepY ?? bgrid.step ?? DEFAULT_USER_PREFS.baseGridConfig.stepY) || 8))),
       checkerContrast: Math.max(4, Math.min(64, Math.round(Number(bgrid.checkerContrast ?? DEFAULT_USER_PREFS.baseGridConfig.checkerContrast) || 14))),
+      autoColor: typeof bgrid.autoColor === "boolean" ? bgrid.autoColor : DEFAULT_USER_PREFS.baseGridConfig.autoColor,
+      color: isHexColor(bgrid.color) ? bgrid.color.trim() : DEFAULT_USER_PREFS.baseGridConfig.color,
     },
     rulerConfig: {
       mode: rcfg.mode === "fixed" ? "fixed" : "auto",

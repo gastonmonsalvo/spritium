@@ -119,17 +119,17 @@ function renderBrushAndWandOptions() {
     <div id="optCustomBrushes" style="display: flex; flex-direction: column; gap: 5px; border-top: 1px solid var(--border-subtle); padding-top: 6px">
       <div style="display: flex; align-items: center; justify-content: space-between; gap: 4px">
         <span data-i18n="opt.brushes_dithering" style="font-size: 10px; color: var(--text-secondary)">${tAttr("opt.brushes_dithering")}</span>
-        <button type="button" id="btnCustomBrushMode" class="tool-btn" data-action="toggleCustomBrushColorMode" data-i18n="opt.ink_primary" style="display: none; font-size: 9.5px; padding: 2px 5px" data-i18n-title="title.ink_toggle" title="${tAttr("title.ink_toggle")}">${tAttr("opt.ink_primary")}</button>
+        <button type="button" id="btnCustomBrushMode" class="tool-btn" data-action="toggleCustomBrushColorMode" style="display: none; font-size: 9.5px; padding: 2px 5px" data-i18n-title="title.ink_toggle" title="${tAttr("title.ink_toggle")}">${tAttr("opt.ink_primary")}</button>
       </div>
       <div id="brushPatternPresets" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px"></div>
-      <div id="brushDiagDirRow" style="display: none; gap: 4px"></div>
+      <div id="brushSolidShapeRow" style="display: none; gap: 4px"></div>
       <div id="customBrushPicker" class="brush-picker">
         <button type="button" id="btnCustomBrushDropdown" class="brush-picker-trigger" aria-expanded="false" aria-controls="customBrushDropdownMenu" data-i18n-title="title.custom_brush" title="${tAttr("title.custom_brush")}">
           <canvas id="activeCustomBrushThumb" class="brush-thumb-sm" width="18" height="18" style="display: none"></canvas>
-          <span id="activeCustomBrushLabel" class="brush-picker-label" data-i18n="opt.custom_none">${tAttr("opt.custom_none")}</span>
+          <span id="activeCustomBrushLabel" class="brush-picker-label">${tAttr("opt.custom_none")}</span>
           <span class="brush-picker-arrow" aria-hidden="true">▾</span>
         </button>
-        <div id="customBrushDropdownMenu" class="brush-picker-menu" role="listbox" aria-label="Pinceles personalizados">
+        <div id="customBrushDropdownMenu" class="brush-picker-menu" role="listbox" data-i18n-aria-label="opt.saved_brushes" aria-label="${tAttr("opt.saved_brushes")}">
           <div class="brush-picker-menu-header"><span data-i18n="opt.saved_brushes">${tAttr("opt.saved_brushes")}</span></div>
           <div id="userBrushesList" class="brush-picker-list"></div>
         </div>
@@ -138,7 +138,7 @@ function renderBrushAndWandOptions() {
       <div style="display: flex; gap: 3px">
         <button type="button" class="tool-btn" data-action="createBrushFromSelection" style="flex: 1.3; font-size: 10px; padding: 3px 4px" data-i18n-title="title.brush_from_sel" title="${tAttr("title.brush_from_sel")}" data-i18n="opt.from_sel">${tAttr("opt.from_sel")}</button>
         <button type="button" class="tool-btn" data-action="openCustomBrushDialog" style="flex: 1; font-size: 10px; padding: 3px 4px" data-i18n-title="title.brush_load" title="${tAttr("title.brush_load")}" data-i18n="opt.load">${tAttr("opt.load")}</button>
-        <button type="button" class="tool-btn" data-action="exportCustomBrushes" style="flex: 1; font-size: 10px; padding: 3px 4px" data-i18n-title="title.brush_export" title="${tAttr("title.brush_export")}">Exp</button>
+        <button type="button" class="tool-btn" data-action="exportCustomBrushes" style="flex: 1; font-size: 10px; padding: 3px 4px" data-i18n-title="title.brush_export" title="${tAttr("title.brush_export")}" data-i18n="opt.export_short">${tAttr("opt.export_short")}</button>
       </div>
     </div>
     <div id="optSprayOptions" style="display: none; flex-direction: column; gap: 4px">

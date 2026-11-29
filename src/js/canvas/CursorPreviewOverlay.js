@@ -6,11 +6,13 @@
 
 import { state, getGridDims, isSymmetryActive, getSymmetryPoints } from "../core/state.js";
 import { parseColorToRgb } from "../core/color.js";
+import { getBrushShapeOffsets, matchesBrushPattern } from "../tools/customBrushCore.js";
 
 const PIXEL_CURSOR_SKIP_TOOLS = new Set(["pan", "zoom"]);
-const BRUSH_FOOTPRINT_TOOLS = new Set(["pencil", "eraser"]);
+const BRUSH_FOOTPRINT_TOOLS = new Set(["pencil", "eraser", "shading", "blur", "jumble", "noise", "spray"]);
+const NON_COLOR_BRUSH_TOOLS = new Set(["shading", "blur", "jumble", "noise"]);
 const REGION_PREVIEW_TOOLS = new Set(["bucket", "fill", "backgroundEraser", "magicSelect"]);
-const MIRROR_CURSOR_TOOLS = new Set(["pencil", "eraser", "line", "rect", "circle", "triangle", "fill", "spray"]);
+const MIRROR_CURSOR_TOOLS = new Set(["pencil", "eraser", "shading", "blur", "jumble", "noise", "line", "rect", "circle", "triangle", "fill", "spray"]);
 
 let fillPreviewCache = null;
 
@@ -26,11 +28,11 @@ function getCustomBrushFootprintOffsets(brush, brushSize) {
   const bh = Math.max(1, Number(brush.h) || 1);
   const nativeSize = Math.max(bw, bh);
   const targetSize = Math.max(1, Math.round(Number(brushSize) || nativeSize));
-  if (targetSize === nativeSize) return pixels.map((p) => ({ dx: p.dx, dy: p.dy }));
+  if (targetSize === nativeSize) return pixels.map((p) => ({ dx: p.dx, dy: p.dy, hex: p.hex }));
 
   const halfSrcW = Math.floor(bw / 2);
   const halfSrcH = Math.floor(bh / 2);
-  const occupied = new Set(pixels.map((p) => `${p.dx + halfSrcW},${p.dy + halfSrcH}`));
+  const occupied = new Map(pixels.map((p) => [`${p.dx + halfSrcW},${p.dy + halfSrcH}`, p.hex]));
   const scale = targetSize / nativeSize;
   const dstW = Math.max(1, Math.round(bw * scale));
   const dstH = Math.max(1, Math.round(bh * scale));
@@ -41,19 +43,29 @@ function getCustomBrushFootprintOffsets(brush, brushSize) {
     const sy = Math.min(bh - 1, Math.floor((dy / dstH) * bh));
     for (let dx = 0; dx < dstW; dx++) {
       const sx = Math.min(bw - 1, Math.floor((dx / dstW) * bw));
-      if (occupied.has(`${sx},${sy}`)) out.push({ dx: dx - halfDstW, dy: dy - halfDstH });
+      const hex = occupied.get(`${sx},${sy}`);
+      if (hex !== undefined) out.push({ dx: dx - halfDstW, dy: dy - halfDstH, hex });
     }
   }
   return out.length ? out : [{ dx: 0, dy: 0 }];
 }
 
-function strokeCellsFootprint(ctx, cx, cy, offsets, cellSize, strokeColor, fillColor, outerShadow, lineW, dashed = false) {
+function strokeCellsFootprint(ctx, cx, cy, offsets, cellSize, strokeColor, fillColor, outerShadow, lineW, dashed = false, perCellAlpha = 0) {
   const cellSet = new Set(offsets.map((o) => `${o.dx},${o.dy}`));
-  ctx.fillStyle = fillColor;
-  for (const o of offsets) {
-    const px = Math.floor((cx + o.dx) * cellSize);
-    const py = Math.floor((cy + o.dy) * cellSize);
-    ctx.fillRect(px, py, Math.floor((cx + o.dx + 1) * cellSize) - px, Math.floor((cy + o.dy + 1) * cellSize) - py);
+  if (perCellAlpha > 0) {
+    for (const o of offsets) {
+      const px = Math.floor((cx + o.dx) * cellSize);
+      const py = Math.floor((cy + o.dy) * cellSize);
+      ctx.fillStyle = o.hex ? hexToRgba(o.hex, perCellAlpha) : fillColor;
+      ctx.fillRect(px, py, Math.floor((cx + o.dx + 1) * cellSize) - px, Math.floor((cy + o.dy + 1) * cellSize) - py);
+    }
+  } else {
+    ctx.fillStyle = fillColor;
+    for (const o of offsets) {
+      const px = Math.floor((cx + o.dx) * cellSize);
+      const py = Math.floor((cy + o.dy) * cellSize);
+      ctx.fillRect(px, py, Math.floor((cx + o.dx + 1) * cellSize) - px, Math.floor((cy + o.dy + 1) * cellSize) - py);
+    }
   }
   ctx.beginPath();
   for (const o of offsets) {
@@ -255,8 +267,9 @@ export function drawPixelCursorOverlay(ctx, cellSize, zoom) {
   const opacity = Math.max(0.2, Math.min(1, Number(cfg.opacity ?? 0.75) || 0.75));
   const baseStrokePx = Math.max(0.75, Math.min(2.5, Number(cfg.lineWidth ?? 1) || 1));
   const isEraser = state.currentTool === "eraser" || state.currentTool === "backgroundEraser";
+  const isFilterOrShade = NON_COLOR_BRUSH_TOOLS.has(state.currentTool);
   const activePaintHex =
-    !isEraser && cfg.useActiveColor !== false && state.currentColorIndex !== 0
+    !isEraser && !isFilterOrShade && cfg.useActiveColor !== false && state.currentColorIndex !== 0
       ? state.paletteMap?.[state.currentColorIndex] || null
       : null;
   const baseHex = isEraser ? (cfg.eraserColor || "#f87171ee") : (activePaintHex || cfg.color || "#38bdf8ee");
@@ -271,20 +284,90 @@ export function drawPixelCursorOverlay(ctx, cellSize, zoom) {
   if (wantsRegionPreview && tryDrawRegionPreview(ctx, cx, cy, w, h, cellSize, cfg, opacity, outerShadow, lineW)) return;
 
   const isBrushTool = BRUSH_FOOTPRINT_TOOLS.has(state.currentTool);
-  const customBrush = isBrushTool && !isEraser && state.activeCustomBrushId ? (state.customBrushes || []).find((b) => b.id === state.activeCustomBrushId) : null;
+  const customBrush = state.currentTool === "pencil" && state.activeCustomBrushId ? (state.customBrushes || []).find((b) => b.id === state.activeCustomBrushId) : null;
   const customOffsets = customBrush?.pixels?.length ? getCustomBrushFootprintOffsets(customBrush, state.brushSize) : null;
   const brushSize = isBrushTool ? Math.max(1, Math.min(256, Math.round(Number(state.brushSize) || 1))) : 1;
   const brushStart = -Math.floor((brushSize - 1) / 2);
+  const activePat =
+    isBrushTool && !isEraser && !customOffsets && (state.currentTool === "pencil" || state.currentTool === "line")
+      ? state.activeBrushPattern || "solid"
+      : "solid";
+  const effectiveShape =
+    state.currentTool === "spray"
+      ? "circle"
+      : state.currentTool === "pencil" && activePat === "solid"
+        ? state.brushShape || "square"
+        : "square";
+  const shapeOffsets =
+    !customOffsets && isBrushTool && brushSize > 1 && effectiveShape !== "square"
+      ? getBrushShapeOffsets(brushSize, effectiveShape).map(([dx, dy]) => ({ dx, dy }))
+      : null;
+  const hasPattern = activePat !== "solid";
+  const areaFillColor = hasPattern ? "transparent" : fillColor;
+  const useCustomOriginalColors = Boolean(customOffsets && state.customBrushMode !== "tint");
+  const customUniformHex = useCustomOriginalColors && customOffsets
+    ? (() => {
+        const first = customOffsets[0]?.hex;
+        if (!first) return null;
+        return customOffsets.every((o) => o.hex === first) ? first : null;
+      })()
+    : null;
+  const customStrokeColor = useCustomOriginalColors
+    ? hexToRgba(customUniformHex || cfg.color || "#f4f4f5", opacity)
+    : strokeColor;
+
+  const getPatternOffsetsAt = (px, py) => {
+    const anchorX = state.patternAnchor ? state.patternAnchor.x : px + brushStart;
+    const anchorY = state.patternAnchor ? state.patternAnchor.y : py + brushStart;
+    const out = [];
+    for (let dy = 0; dy < brushSize; dy++) {
+      const oy = brushStart + dy;
+      for (let dx = 0; dx < brushSize; dx++) {
+        const ox = brushStart + dx;
+        if (matchesBrushPattern(px + ox, py + oy, activePat, anchorX, anchorY, brushSize)) {
+          out.push({ dx: ox, dy: oy });
+        }
+      }
+    }
+    return out;
+  };
 
   const drawAt = (px, py, alpha = 1) => {
     ctx.save();
     ctx.globalAlpha = alpha;
-    if (customOffsets) {
-      strokeCellsFootprint(ctx, px, py, customOffsets, cellSize, strokeColor, fillColor, outerShadow, lineW);
+    if (state.currentTool === "spray" && shapeOffsets) {
+      const density = Math.max(0.1, Math.min(1, Number(state.sprayDensity ?? 0.3)));
+      const dropProb = Math.min(0.85, density * 0.65);
+      ctx.fillStyle = hexToRgba(baseHex, Math.max(0.5, activeFillAlpha));
+      for (const { dx, dy } of shapeOffsets) {
+        const h1 = (((dx + 512) * 374761393) ^ ((dy + 512) * 668265263)) >>> 0;
+        const h2 = Math.imul(h1 ^ (h1 >>> 13), 1274126177) >>> 0;
+        if ((h2 & 1023) / 1024 < dropProb) {
+          const x0 = Math.floor((px + dx) * cellSize);
+          const y0 = Math.floor((py + dy) * cellSize);
+          ctx.fillRect(x0, y0, Math.max(1, Math.floor((px + dx + 1) * cellSize) - x0), Math.max(1, Math.floor((py + dy + 1) * cellSize) - y0));
+        }
+      }
+      strokeCellsFootprint(ctx, px, py, shapeOffsets, cellSize, strokeColor, "transparent", outerShadow, lineW, true);
+    } else if (customOffsets || shapeOffsets) {
+      const perCellAlpha = useCustomOriginalColors ? Math.max(0.75, opacity) : 0;
+      const effStroke = customOffsets ? customStrokeColor : strokeColor;
+      strokeCellsFootprint(ctx, px, py, customOffsets || shapeOffsets, cellSize, effStroke, areaFillColor, outerShadow, lineW, false, perCellAlpha);
+    } else if (hasPattern) {
+      const rx = Math.floor((px + brushStart) * cellSize), ry = Math.floor((py + brushStart) * cellSize);
+      const rw = Math.floor((px + brushStart + brushSize) * cellSize) - rx, rh = Math.floor((py + brushStart + brushSize) * cellSize) - ry;
+      ctx.strokeStyle = hexToRgba(baseHex, opacity * 0.28);
+      ctx.lineWidth = Math.max(0.5, lineW * 0.85);
+      ctx.strokeRect(rx + 0.5, ry + 0.5, Math.max(1, rw - 1), Math.max(1, rh - 1));
+      const patOffsets = getPatternOffsetsAt(px, py);
+      if (patOffsets.length) {
+        strokeCellsFootprint(ctx, px, py, patOffsets, cellSize, strokeColor, fillColor, outerShadow, lineW);
+      }
     } else {
       const rx = Math.floor((px + brushStart) * cellSize), ry = Math.floor((py + brushStart) * cellSize);
       const rw = Math.floor((px + brushStart + brushSize) * cellSize) - rx, rh = Math.floor((py + brushStart + brushSize) * cellSize) - ry;
-      ctx.fillStyle = fillColor; ctx.fillRect(rx, ry, rw, rh);
+      ctx.fillStyle = fillColor;
+      ctx.fillRect(rx, ry, rw, rh);
       ctx.strokeStyle = outerShadow; ctx.lineWidth = lineW + shadowPad; ctx.strokeRect(rx + 0.5, ry + 0.5, Math.max(1, rw - 1), Math.max(1, rh - 1));
       ctx.strokeStyle = strokeColor; ctx.lineWidth = lineW; ctx.strokeRect(rx + 0.5, ry + 0.5, Math.max(1, rw - 1), Math.max(1, rh - 1));
       if (brushSize > 1 && alpha === 1 && cfg.showCenterDot !== false) {

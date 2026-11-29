@@ -61,7 +61,7 @@ export const POLY_TOOL_ITEMS = [
 ];
 
 export const ALIGN_BUTTON_ITEMS = [
-  { arg: "center", icon: "crosshair", titleKey: "title.align_center", flex: 2, emptySpan: true },
+  { arg: "center", icon: "crosshair", titleKey: "title.align_center", flex: 2 },
   { arg: "left", icon: "arrow-left", titleKey: "title.align_left", flex: 1 },
   { arg: "right", icon: "arrow-right", titleKey: "title.align_right", flex: 1 },
   { arg: "top", icon: "arrow-up", titleKey: "title.align_top", flex: 1 },

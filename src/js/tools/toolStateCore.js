@@ -20,6 +20,7 @@ export const TILEMAP_PLACE_TOOLS = new Set([
 export const BRUSH_SIZE_TOOLS = new Set([
   "pencil",
   "eraser",
+  "shading",
   "line",
   "rect",
   "circle",
@@ -41,7 +42,8 @@ export const TOOL_MIN_BRUSH_SIZE = {
 export const PATTERN_MIN_BRUSH_SIZE = {
   checker: 2,
   diag: 2,
-  dots: 2,
+  diag2: 2,
+  dots: 3,
 };
 
 export const TOOL_BUTTON_IDS = {
@@ -84,13 +86,34 @@ export function computeMinBrushSize({ currentTool, activeCustomBrushId, activeBr
 }
 
 /**
- * Clampea el grosor de pincel al rango `[minSize, 256]`.
+ * Devuelve el salto de grosor (`1` normal, `2` sólo impares para `dots`).
+ * @param {{ currentTool?: string, activeCustomBrushId?: string | null, activeBrushPattern?: string }} params
+ * @returns {1 | 2}
+ */
+export function computeBrushSizeStep({ currentTool, activeCustomBrushId, activeBrushPattern }) {
+  const usesPattern = !activeCustomBrushId && (currentTool === "pencil" || currentTool === "line");
+  return usesPattern && activeBrushPattern === "dots" ? 2 : 1;
+}
+
+/**
+ * Clampea el grosor de pincel al rango `[minSize, 256]` (o impares `[minSize, 255]` cuando `step === 2`).
  * @param {number} size
  * @param {number} [minSize=1]
+ * @param {number} [step=1]
+ * @param {number | null} [prevSize=null]
  * @returns {number}
  */
-export function clampBrushSize(size, minSize = 1) {
-  return Math.max(minSize, Math.min(256, Math.round(Number(size) || minSize)));
+export function clampBrushSize(size, minSize = 1, step = 1, prevSize = null) {
+  const maxVal = step === 2 ? 255 : 256;
+  let n = Math.max(minSize, Math.min(maxVal, Math.round(Number(size) || minSize)));
+  if (step === 2 && (n & 1) === 0) {
+    if (prevSize !== null && n < prevSize) {
+      n = Math.max(minSize, n - 1);
+    } else {
+      n = Math.min(maxVal, n + 1);
+    }
+  }
+  return n;
 }
 
 /**
