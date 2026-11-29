@@ -82,6 +82,10 @@ function buildWorkspaceActions() {
     swapPrimarySecondaryColors: pm.swapPrimarySecondaryColors,
     resetSecondaryColorToTransparent: pm.resetSecondaryColorToTransparent,
     openSlotColorPicker: pm.openSlotColorPicker,
+    setPaletteSortMode: (e) => pm.setPaletteSortMode(typeof e === "string" ? e : e?.target?.value),
+    togglePaletteSortDir: pm.togglePaletteSortDir,
+    togglePaletteOnlyUsed: pm.togglePaletteOnlyUsed,
+    setPaletteSwatchSize: pm.setPaletteSwatchSize,
     prepareFreeColor: pm.prepareFreeColor,
     reduceCurrentPaletteColors: (n) => pio.reduceCurrentPaletteColors(typeof n === "number" ? n : null),
     openPaletteDialog: () => document.getElementById("paletteFileInput")?.click(),
@@ -268,9 +272,12 @@ export function registerAppActions() {
     closeCustomResModal: () => document.getElementById("customResModal")?.classList.remove("open"),
     applyCustomResPresetSelection: ui.applyCustomResPresetSelection,
     syncCustomResModalUI: ui.syncCustomResModalUI,
+    toggleCustomResScaleInfo: () => ui.toggleResolutionScaleInfo("customResScaleInfo", "btnToggleCustomResScaleInfo"),
     swapCustomResDims: () => ui.swapResolutionInputs("customResW", "customResH", "customResScaleInfo", ui.syncCustomResModalUI),
     submitCustomResModal: () => {
-      sa.changeResolution(document.getElementById("customResW")?.value, document.getElementById("customResH")?.value);
+      const check = ui.validateResolutionInputs("customResW", "customResH", "customResError");
+      if (!check.ok) return;
+      sa.changeResolution(check.w, check.h);
       document.getElementById("customResModal")?.classList.remove("open");
     },
     openLauncherFileInput: () => document.getElementById("launcherFileInput")?.click(),

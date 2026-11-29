@@ -11,7 +11,7 @@ const HELP_SECTIONS = [
     titleKey: "help.h4.draw",
     rows: [
       ["help.r0", "B"],
-      ["help.r1", "[ / ]"],
+      ["help.r1", "help.k.brush_size"],
       ["help.r2", "L"],
       ["help.r3", "Shift · Enter / Esc"],
       ["help.r4", "R / C / U"],
@@ -46,6 +46,7 @@ const HELP_SECTIONS = [
       ["help.r51", "help.k.preview_zoom"],
       ["help.r15", "help.k.view_toggles"],
       ["help.r46", "help.k.rulers"],
+      ["help.r52", "help.k.sym_move"],
       ["help.r16", "V"],
       ["help.r50", "help.k.resize_edge"],
     ],

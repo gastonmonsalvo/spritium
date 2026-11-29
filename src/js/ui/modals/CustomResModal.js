@@ -20,7 +20,7 @@ export function renderCustomResModal() {
 
   return `
     <div id="customResModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="customResTitle" data-backdrop-close="self">
-      <form class="modal-card" style="width: min(390px, 92vw)" data-submit="submitCustomResModal">
+      <form class="modal-card" style="width: min(390px, 92vw)" data-submit="submitCustomResModal" novalidate>
         <div class="modal-header">
           <h3 id="customResTitle" data-i18n="modal.custom_res.title">${escapeHtml(i18n.t("modal.custom_res.title"))}</h3>
           <button type="button" class="tool-btn" data-action="closeCustomResModal" style="padding: 4px 8px">
@@ -36,17 +36,22 @@ export function renderCustomResModal() {
         <div class="res-custom-dims-row">
           <div>
             <label for="customResW" data-i18n="modal.custom_res.w">${escapeHtml(i18n.t("modal.custom_res.w"))}</label>
-            <input type="number" id="customResW" min="4" max="${MAX_GRID_DIM}" value="64" data-input="syncCustomResModalUI" required />
+            <input type="number" id="customResW" min="1" max="${MAX_GRID_DIM}" value="64" data-input="syncCustomResModalUI" required />
           </div>
           <button type="button" class="tool-btn res-swap-btn" data-action="swapCustomResDims" data-i18n-title="res.swap_dims" title="${escapeHtml(i18n.t("res.swap_dims"))}">
             <i data-lucide="arrow-left-right" class="ui-icon-sm"></i>
           </button>
           <div>
             <label for="customResH" data-i18n="modal.custom_res.h">${escapeHtml(i18n.t("modal.custom_res.h"))}</label>
-            <input type="number" id="customResH" min="4" max="${MAX_GRID_DIM}" value="64" data-input="syncCustomResModalUI" required />
+            <input type="number" id="customResH" min="1" max="${MAX_GRID_DIM}" value="64" data-input="syncCustomResModalUI" required />
           </div>
         </div>
-        <div id="customResScaleInfo" class="res-scale-info-box">
+        <div id="customResError" class="modal-validation-error" role="alert" style="display: none"></div>
+        <button type="button" id="btnToggleCustomResScaleInfo" class="tool-btn res-scale-toggle-btn" data-action="toggleCustomResScaleInfo" aria-expanded="false" aria-controls="customResScaleInfo">
+          <span id="customResScaleToggleLabel">1:1 · <span data-i18n="res.toggle_scale_info">${escapeHtml(i18n.t("res.toggle_scale_info"))}</span></span>
+          <i data-lucide="chevron-down" class="ui-icon-sm"></i>
+        </button>
+        <div id="customResScaleInfo" class="res-scale-info-box" style="display: none">
           ${renderIntegerScalingReportHtml(64, 64)}
         </div>
         <div class="modal-actions">

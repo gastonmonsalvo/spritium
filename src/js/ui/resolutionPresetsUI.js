@@ -9,6 +9,7 @@ import {
   formatResolutionKey,
   parseResolutionValue,
   findMatchingResolutionPreset,
+  computeAspectRatio,
   computeIntegerScalingReport,
 } from "../core/resolutionPresetsCore.js";
 import { i18n } from "../i18n/I18nService.js";
@@ -41,10 +42,8 @@ export function renderResolutionPresetOptionsHtml({
       .map((p) => {
         const val = formatResolutionKey(p.w, p.h);
         const sel = val === selectedValue ? " selected" : "";
-        const star = p.recommended ? " ★" : "";
-        const desc = p.labelKey ? ` — ${i18n.t(p.labelKey)}` : "";
-        const aspectTag = group.id === "square" ? "" : ` (${p.aspect})`;
-        const label = `${p.w}×${p.h} px${aspectTag}${desc}${star}`;
+        const showAspect = group.id === "ratio4x3" || group.id === "ratio3x2";
+        const label = showAspect ? `${p.w}×${p.h} px (${p.aspect})` : `${p.w}×${p.h} px`;
         return `<option value="${val}"${sel}>${escapeHtml(label)}</option>`;
       })
       .join("");
@@ -54,7 +53,7 @@ export function renderResolutionPresetOptionsHtml({
   if (includeCustom) {
     const sel = selectedValue === "custom" ? " selected" : "";
     parts.push(
-      `<option value="custom"${sel} data-i18n="pm.custom_size">${escapeHtml(i18n.t("pm.custom_size"))}</option>`,
+      `<option value="custom" data-divider-before="true"${sel} data-i18n="pm.custom_size">${escapeHtml(i18n.t("pm.custom_size"))}</option>`,
     );
   }
 
@@ -70,7 +69,7 @@ export function renderResolutionPresetOptionsHtml({
 export function renderIntegerScalingReportHtml(w, h) {
   const rw = Math.max(1, Math.round(Number(w) || 0));
   const rh = Math.max(1, Math.round(Number(h) || 0));
-  if (rw < 4 || rh < 4) return "";
+  if (rw < 1 || rh < 1) return "";
 
   const report = computeIntegerScalingReport(rw, rh);
   const pillsHtml = report.targets
@@ -120,16 +119,73 @@ export function renderIntegerScalingReportHtml(w, h) {
 }
 
 /**
- * Actualiza un contenedor de diagnóstico de resolución.
+ * Actualiza un contenedor de diagnóstico de resolución y la etiqueta de su botón toggle.
  * @param {string} elementId
  * @param {number} w
  * @param {number} h
+ * @param {string} [toggleLabelId]
  */
-export function updateResolutionInfoBox(elementId, w, h) {
+export function updateResolutionInfoBox(elementId, w, h, toggleLabelId = "") {
   if (typeof document === "undefined") return;
   const el = document.getElementById(elementId);
-  if (!el) return;
-  el.innerHTML = renderIntegerScalingReportHtml(w, h);
+  if (el) el.innerHTML = renderIntegerScalingReportHtml(w, h);
+  if (toggleLabelId) {
+    const lbl = document.getElementById(toggleLabelId);
+    if (lbl) {
+      const rw = Math.max(1, Math.round(Number(w) || 64));
+      const rh = Math.max(1, Math.round(Number(h) || 64));
+      const ratio = computeAspectRatio(rw, rh).label;
+      lbl.textContent = `${ratio} · ${i18n.t("res.toggle_scale_info")}`;
+    }
+  }
+}
+
+/**
+ * Alterna la visibilidad del panel de proporción y escalado entero en modales.
+ * @param {string} boxId
+ * @param {string} btnId
+ */
+export function toggleResolutionScaleInfo(boxId, btnId) {
+  if (typeof document === "undefined") return;
+  const box = document.getElementById(boxId);
+  const btn = document.getElementById(btnId);
+  if (!box) return;
+  const willOpen = box.style.display === "none";
+  box.style.display = willOpen ? "flex" : "none";
+  if (btn) {
+    btn.classList.toggle("active", willOpen);
+    btn.setAttribute("aria-expanded", String(willOpen));
+  }
+}
+
+export function validateResolutionInputs(wId, hId, errId, maxDim = 1024) {
+  if (typeof document === "undefined") return { ok: true, w: 64, h: 64 };
+  const wEl = /** @type {HTMLInputElement | null} */ (document.getElementById(wId));
+  const hEl = /** @type {HTMLInputElement | null} */ (document.getElementById(hId));
+  const errEl = document.getElementById(errId);
+  const rawW = Number(wEl?.value);
+  const rawH = Number(hEl?.value);
+
+  const validW = Number.isFinite(rawW) && rawW >= 1 && rawW <= maxDim;
+  const validH = Number.isFinite(rawH) && rawH >= 1 && rawH <= maxDim;
+
+  if (!validW || !validH) {
+    if (errEl) {
+      errEl.textContent = i18n.t("res.validation.range", { min: 1, max: maxDim });
+      errEl.style.display = "block";
+    }
+    (!validW ? wEl : hEl)?.focus();
+    return { ok: false, w: 0, h: 0 };
+  }
+
+  if (errEl) errEl.style.display = "none";
+  return { ok: true, w: Math.round(rawW), h: Math.round(rawH) };
+}
+
+export function clearResolutionError(errId) {
+  if (typeof document === "undefined") return;
+  const errEl = document.getElementById(errId);
+  if (errEl) errEl.style.display = "none";
 }
 
 /**
@@ -137,17 +193,18 @@ export function updateResolutionInfoBox(elementId, w, h) {
  */
 export function syncCustomResModalUI() {
   if (typeof document === "undefined") return;
+  clearResolutionError("customResError");
   const wEl = /** @type {HTMLInputElement | null} */ (document.getElementById("customResW"));
   const hEl = /** @type {HTMLInputElement | null} */ (document.getElementById("customResH"));
   const presetEl = /** @type {HTMLSelectElement | null} */ (document.getElementById("customResPreset"));
-  const w = Math.max(4, Math.round(Number(wEl?.value || 64)));
-  const h = Math.max(4, Math.round(Number(hEl?.value || 64)));
+  const w = Math.max(1, Math.round(Number(wEl?.value || 64)));
+  const h = Math.max(1, Math.round(Number(hEl?.value || 64)));
 
   if (presetEl) {
     const match = findMatchingResolutionPreset(w, h);
     presetEl.value = match ? formatResolutionKey(match.w, match.h) : "";
   }
-  updateResolutionInfoBox("customResScaleInfo", w, h);
+  updateResolutionInfoBox("customResScaleInfo", w, h, "customResScaleToggleLabel");
 }
 
 /**
@@ -189,7 +246,7 @@ export function applyCustomResPresetSelection() {
   const hEl = /** @type {HTMLInputElement | null} */ (document.getElementById("customResH"));
   if (wEl) wEl.value = String(parsed.w);
   if (hEl) hEl.value = String(parsed.h);
-  updateResolutionInfoBox("customResScaleInfo", parsed.w, parsed.h);
+  updateResolutionInfoBox("customResScaleInfo", parsed.w, parsed.h, "customResScaleToggleLabel");
 }
 
 /**

@@ -31,6 +31,8 @@ import {
   applyTheme,
   prepareFreeColor,
   highlightCurrentSwatch,
+  initPaletteBoxResizer,
+  syncPaletteViewUI,
 } from "./workspace/paletteManager.js";
 
 function mountViews() {
@@ -111,6 +113,8 @@ window.addEventListener("DOMContentLoaded", async () => {
     renderFramesUI();
     renderRulers();
     initDocTabs();
+    initPaletteBoxResizer();
+    syncPaletteViewUI();
     setupTimelineResizer();
     initCustomBrushes();
     ui.initColorWheel({

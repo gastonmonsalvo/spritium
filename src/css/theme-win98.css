@@ -525,6 +525,11 @@ body.theme-win98 .custom-select-menu {
   box-shadow: var(--win98-sunken);
 }
 
+body.theme-win98 .palette-box-resizer span {
+  border-radius: 0;
+  background: #808080;
+}
+
 body.theme-win98 .swatch {
   border-radius: 0;
   box-shadow: var(--win98-sunken);

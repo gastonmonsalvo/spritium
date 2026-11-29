@@ -8,6 +8,21 @@ import { escapeHtml, renderList } from "./uiHtml.js";
 
 const REDUCE_COUNTS = [16, 24, 32, 48, 64];
 
+const PALETTE_SWATCH_SIZE_ITEMS = [
+  { size: "s", label: "S" },
+  { size: "m", label: "M", active: true },
+  { size: "l", label: "L" },
+  { size: "xl", label: "XL" },
+];
+
+const PALETTE_SORT_OPTIONS = [
+  { value: "default", key: "palette.sort_default" },
+  { value: "hue", key: "palette.sort_hue" },
+  { value: "luminance", key: "palette.sort_lum" },
+  { value: "saturation", key: "palette.sort_sat" },
+  { value: "usage", key: "palette.sort_usage" },
+];
+
 const HARMONY_MODES = [
   { value: "triad", key: "color.harmony_triad", selected: true },
   { value: "analogous", key: "color.harmony_analog" },
@@ -49,6 +64,17 @@ export function renderRightSidebarHtml() {
     REDUCE_COUNTS,
     (n) =>
       `<button type="button" class="menu-action" data-action="reduceCurrentPaletteColors" data-action-arg="${n}"><span class="menu-action-label" data-i18n="color.reduce_${n}">${tAttr(`color.reduce_${n}`)}</span></button>`,
+  );
+
+  const sortOptionsHtml = renderList(
+    PALETTE_SORT_OPTIONS,
+    (o) => `<option value="${o.value}" data-i18n="${o.key}">${tAttr(o.key)}</option>`,
+  );
+
+  const swatchSizeHtml = renderList(
+    PALETTE_SWATCH_SIZE_ITEMS,
+    (item) =>
+      `<button type="button" class="tool-btn palette-size-btn${item.active ? " active" : ""}" data-action="setPaletteSwatchSize" data-action-arg="${item.size}" data-palette-swatch-size="${item.size}">${item.label}</button>`,
   );
 
   const harmonyHtml = renderList(
@@ -141,7 +167,23 @@ export function renderRightSidebarHtml() {
             <div id="harmonySwatches" class="harmony-swatches"></div>
           </div>
 
+          <div class="palette-view-toolbar">
+            <select id="paletteSortMode" data-change="setPaletteSortMode" data-i18n-title="title.palette_sort" title="${tAttr("title.palette_sort")}">
+              ${sortOptionsHtml}
+            </select>
+            <button type="button" id="btnPaletteSortDir" class="tool-btn palette-icon-btn" data-action="togglePaletteSortDir" data-i18n-title="palette.sort_dir_asc" title="${tAttr("palette.sort_dir_asc")}">
+              <i data-lucide="arrow-up-narrow-wide" class="ui-icon-sm"></i>
+            </button>
+            <button type="button" id="btnPaletteOnlyUsed" class="tool-btn palette-icon-btn" data-action="togglePaletteOnlyUsed" data-i18n-title="title.palette_only_used" title="${tAttr("title.palette_only_used")}">
+              <i data-lucide="filter" class="ui-icon-sm"></i>
+            </button>
+            <div class="palette-size-group" role="group" aria-label="${tAttr("title.palette_swatch_size")}">
+              ${swatchSizeHtml}
+            </div>
+          </div>
+
           <div id="palette-bar"></div>
+          <div id="paletteBoxResizer" class="palette-box-resizer" data-i18n-title="title.resize_palette_box" title="${tAttr("title.resize_palette_box")}"><span></span></div>
           <label style="margin: 2px 0 0; font-size: 10px" data-i18n="color.custom_palettes">${tAttr("color.custom_palettes")}</label>
           <div id="custom-palette-bar" style="min-height: 22px"></div>
 

@@ -53,6 +53,7 @@ export function renderPreferencesModal() {
     { id: "reticle", icon: "crosshair", key: "pref.tab_reticle" },
     { id: "pixel", icon: "mouse-pointer", key: "pref.tab_pixel" },
     { id: "canvas", icon: "grid-3x3", key: "pref.tab_canvas" },
+    { id: "symmetry", icon: "flip-horizontal-2", key: "pref.tab_symmetry" },
   ];
   const navHtml = renderList(
     navTabs,
@@ -270,7 +271,13 @@ export function renderPreferencesModal() {
                 ${renderRangeRow({ id: "prefGridCoordsOpacity", valId: "prefGridCoordsOpacityVal", labelKey: "pref.opacity", min: 5, max: 60, step: 5, value: 14, valText: "14%", valWidth: "46px", rangeWidth: "120px" })}
                 <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
                   <span data-i18n="pref.grid_coords_color">${escapeHtml(i18n.t("pref.grid_coords_color"))}</span>
-                  <button type="button" id="prefGridCoordsColorBtn" class="rgba-picker-btn" style="width: 28px; height: 22px;"></button>
+                  <div style="display: flex; align-items: center; gap: 10px;">
+                    <label class="checkbox-label" style="display: flex; align-items: center; gap: 5px; font-size: 11px;">
+                      <input type="checkbox" id="chkPrefGridCoordsAutoColor" />
+                      <span data-i18n="pref.custom_grid_auto_color">${escapeHtml(i18n.t("pref.custom_grid_auto_color"))}</span>
+                    </label>
+                    <button type="button" id="prefGridCoordsColorBtn" class="rgba-picker-btn" style="width: 28px; height: 22px;"></button>
+                  </div>
                 </div>
               </div>
 
@@ -335,6 +342,31 @@ export function renderPreferencesModal() {
                 </div>
                 <div style="padding-left: 22px;">
                   ${renderRangeRow({ id: "prefOverlaysThickness", valId: "prefOverlaysThicknessVal", labelKey: "pref.thickness", min: 0.5, max: 3, step: 0.5, value: 1.5, valText: "1.5 px", valWidth: "46px", rangeWidth: "120px" })}
+                </div>
+              </div>
+            </section>
+
+            <section class="pref-panel" data-pref-panel="symmetry">
+              <div style="font-weight: 600; color: var(--text-primary);" data-i18n="pref.symmetry_guides">${escapeHtml(i18n.t("pref.symmetry_guides"))}</div>
+              ${renderRangeRow({ id: "prefSymGuidesOpacity", valId: "prefSymGuidesOpacityVal", labelKey: "pref.opacity", min: 10, max: 100, step: 5, value: 90, valText: "90%", valWidth: "46px", rangeWidth: "120px" })}
+              ${renderRangeRow({ id: "prefSymGuidesThickness", valId: "prefSymGuidesThicknessVal", labelKey: "pref.thickness", min: 0.5, max: 3, step: 0.5, value: 1.5, valText: "1.5 px", valWidth: "46px", rangeWidth: "120px" })}
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
+                <span data-i18n="pref.symmetry_line_style">${escapeHtml(i18n.t("pref.symmetry_line_style"))}</span>
+                <select id="prefSymGuidesLineStyle" style="width: 120px;">
+                  <option value="dashed" data-i18n="pref.sym_style_dashed">${escapeHtml(i18n.t("pref.sym_style_dashed"))}</option>
+                  <option value="solid" data-i18n="pref.sym_style_solid">${escapeHtml(i18n.t("pref.sym_style_solid"))}</option>
+                  <option value="dotted" data-i18n="pref.sym_style_dotted">${escapeHtml(i18n.t("pref.sym_style_dotted"))}</option>
+                </select>
+              </div>
+              <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
+                <span data-i18n="pref.symmetry_guides_color">${escapeHtml(i18n.t("pref.symmetry_guides_color"))}</span>
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <label class="checkbox-label" style="display: flex; align-items: center; gap: 5px; font-size: 11px;">
+                    <input type="checkbox" id="chkPrefSymGuidesAutoColor" />
+                    <span data-i18n="pref.custom_grid_auto_color">${escapeHtml(i18n.t("pref.custom_grid_auto_color"))}</span>
+                  </label>
+                  <button type="button" id="prefSymGuidesColorBtn" class="rgba-picker-btn" style="width: 28px; height: 22px;"></button>
+                  <button type="button" id="prefSymGuidesDiagColorBtn" class="rgba-picker-btn" style="width: 28px; height: 22px;" data-i18n-title="pref.symmetry_diag_color" title="${escapeHtml(i18n.t("pref.symmetry_diag_color"))}"></button>
                 </div>
               </div>
             </section>

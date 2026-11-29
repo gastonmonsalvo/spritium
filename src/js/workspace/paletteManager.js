@@ -15,6 +15,12 @@ import {
   buildPaletteUI,
   swapPrimarySecondaryColors,
   resetSecondaryColorToTransparent,
+  setPaletteSortMode,
+  togglePaletteSortDir,
+  togglePaletteOnlyUsed,
+  setPaletteSwatchSize,
+  syncPaletteViewUI,
+  initPaletteBoxResizer,
 } from "./paletteSwatchesUI.js";
 import {
   registerColorCore,
@@ -45,6 +51,12 @@ export {
   swapPrimarySecondaryColors,
   resetSecondaryColorToTransparent,
   highlightCurrentSwatch,
+  setPaletteSortMode,
+  togglePaletteSortDir,
+  togglePaletteOnlyUsed,
+  setPaletteSwatchSize,
+  syncPaletteViewUI,
+  initPaletteBoxResizer,
 };
 
 /** Registra un color HEX/RGBA en `state.paletteMap` reutilizando su índice si ya existe. */

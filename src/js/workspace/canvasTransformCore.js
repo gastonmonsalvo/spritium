@@ -12,7 +12,7 @@
  * @returns {number}
  */
 export function clampCanvasDimension(value, maxDim, fallback) {
-  return Math.max(4, Math.min(maxDim, Math.round(Number(value) || fallback)));
+  return Math.max(1, Math.min(maxDim, Math.round(Number(value) || fallback)));
 }
 
 /**

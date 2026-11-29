@@ -6,6 +6,7 @@
 
 import { state, getGridDims, isSymmetryActive, getSymmetryPivot } from "../core/state.js";
 import { parseColorToRgb } from "../core/color.js";
+import { getVisibleSymmetryAxesFlags } from "./symmetryDragCore.js";
 
 /**
  * Estima la luminancia media del lienzo muestreando hasta 1024 puntos para ajustar el contraste de la grilla.
@@ -284,28 +285,43 @@ export function drawCanvasCenterGuides(ctx, tileOriginX, tileOriginY, baseW, bas
 }
 
 /**
- * Dibuja los ejes de simetría Horizontal, Vertical y Radial (90°/45°) junto con la banda de 1px en modo Impar.
+ * Dibuja los ejes de simetría Horizontal, Vertical y Radial (90°/45°), handles arrastrables y badge en vivo.
  * @param {CanvasRenderingContext2D} ctx
  * @param {number} tileOriginX
  * @param {number} tileOriginY
  * @param {number} baseW
  * @param {number} baseH
+ * @param {number} [zoom=1]
  */
-export function drawSymmetryAxes(ctx, tileOriginX, tileOriginY, baseW, baseH) {
+export function drawSymmetryAxes(ctx, tileOriginX, tileOriginY, baseW, baseH, zoom = 1) {
   if (!isSymmetryActive()) return;
   const { w, h } = getGridDims();
   const cellW = baseW / w;
   const cellH = baseH / h;
+  const invZ = 1 / Math.max(0.25, zoom || 1);
   const { axisX, axisY, isPixelCenterX, isPixelCenterY } = getSymmetryPivot(w, h);
   const midX = tileOriginX + axisX * cellW;
   const midY = tileOriginY + axisY * cellH;
 
-  const isRadial90 = state.mirrorRadial === "rot90";
-  const isRadial45 = state.mirrorRadial === "oct45";
-  const showX = Boolean(state.mirrorH || isRadial90 || isRadial45);
-  const showY = Boolean(state.mirrorV || isRadial90 || isRadial45);
-  const showDiagMain = Boolean(state.mirrorDiagMain || isRadial45);
-  const showDiagAnti = Boolean(state.mirrorDiagAnti || isRadial45);
+  const { showX, showY, showDiagMain, showDiagAnti, showPivot } = getVisibleSymmetryAxesFlags(state);
+  const activeTarget = state.symmetryDragTarget || state.symmetryHoverTarget || null;
+  const symCfg = state.symmetryGuidesConfig || {};
+  const opacity = Math.max(0.1, Math.min(1, Number(symCfg.opacity ?? 0.9)));
+  const thickness = Math.max(0.5, Math.min(3, Number(symCfg.thickness ?? 1.5)));
+  const lineStyle = symCfg.lineStyle || "dashed";
+  const useAutoColor = symCfg.autoColor !== false;
+  const isLightTheme =
+    Boolean(state.isLightTheme) ||
+    (typeof document !== "undefined" &&
+      (document.body?.classList.contains("theme-light") ||
+        document.body?.classList.contains("theme-win98")));
+  const baseAxisColor = useAutoColor
+    ? (isLightTheme ? "#030f14" : "#38bdf8")
+    : (symCfg.color || "#030f14");
+  const baseDiagColor = useAutoColor
+    ? (isLightTheme ? "#7c3aed" : "#a855f7")
+    : (symCfg.diagColor || "#a855f7");
+  const dashPattern = lineStyle === "solid" ? [] : lineStyle === "dotted" ? [2, 3] : [5, 4];
 
   ctx.save();
   ctx.beginPath();
@@ -323,40 +339,46 @@ export function drawSymmetryAxes(ctx, tileOriginX, tileOriginY, baseW, baseH) {
     ctx.fillRect(tileOriginX, tileOriginY + row * cellH, baseW, cellH);
   }
 
-  ctx.lineWidth = 2;
-  const drawAxis = (x1, y1, x2, y2, color = "rgba(56, 189, 248, 0.95)") => {
-    ctx.setLineDash([]);
-    ctx.strokeStyle = "rgba(0, 0, 0, 0.65)";
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2, y2);
-    ctx.stroke();
-
-    ctx.setLineDash([6, 4]);
+  const drawAxis = (x1, y1, x2, y2, color, highlight = false) => {
+    const lw = Math.max(0.35, (highlight ? thickness + 0.6 : thickness) * invZ);
+    ctx.save();
+    ctx.globalAlpha = highlight ? Math.min(1, opacity + 0.15) : opacity;
+    ctx.lineWidth = lw;
+    ctx.setLineDash(dashPattern);
     ctx.strokeStyle = color;
     ctx.beginPath();
     ctx.moveTo(x1, y1);
     ctx.lineTo(x2, y2);
     ctx.stroke();
+    ctx.restore();
   };
 
-  if (showX) drawAxis(midX, tileOriginY, midX, tileOriginY + baseH);
-  if (showY) drawAxis(tileOriginX, midY, tileOriginX + baseW, midY);
+  if (showX) {
+    const hl = activeTarget === "x" || activeTarget === "pivot";
+    drawAxis(midX, tileOriginY, midX, tileOriginY + baseH, hl ? "#7dd3fc" : baseAxisColor, hl);
+  }
+  if (showY) {
+    const hl = activeTarget === "y" || activeTarget === "pivot";
+    drawAxis(tileOriginX, midY, tileOriginX + baseW, midY, hl ? "#7dd3fc" : baseAxisColor, hl);
+  }
 
   if (showDiagMain || showDiagAnti) {
     const span = Math.max(baseW, baseH) * 1.5;
-    if (showDiagMain) drawAxis(midX - span, midY - span, midX + span, midY + span, "rgba(168, 85, 247, 0.9)");
-    if (showDiagAnti) drawAxis(midX - span, midY + span, midX + span, midY - span, "rgba(168, 85, 247, 0.9)");
+    const hl = activeTarget === "pivot";
+    const diagColor = hl ? "#d8b4fe" : baseDiagColor;
+    if (showDiagMain) drawAxis(midX - span, midY - span, midX + span, midY + span, diagColor, hl);
+    if (showDiagAnti) drawAxis(midX - span, midY + span, midX + span, midY - span, diagColor, hl);
   }
 
-  if (isRadial90 || isRadial45 || (showX && showY) || showDiagMain || showDiagAnti) {
+  if (showPivot) {
+    const hl = activeTarget === "pivot";
     ctx.setLineDash([]);
     ctx.beginPath();
-    ctx.arc(midX, midY, 4, 0, Math.PI * 2);
-    ctx.fillStyle = showDiagMain || showDiagAnti ? "#a855f7" : "#38bdf8";
+    ctx.arc(midX, midY, (hl ? 5.5 : 4) * invZ, 0, Math.PI * 2);
+    ctx.fillStyle = showDiagMain || showDiagAnti ? baseDiagColor : baseAxisColor;
     ctx.fill();
-    ctx.lineWidth = 1.5;
-    ctx.strokeStyle = "#09090b";
+    ctx.lineWidth = Math.max(1, 1.5 * invZ);
+    ctx.strokeStyle = hl ? "#ffffff" : "#09090b";
     ctx.stroke();
   }
 

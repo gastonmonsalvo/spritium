@@ -28,6 +28,9 @@ import {
   updateResolutionInfoBox,
   rebuildResolutionPresetSelects,
   swapResolutionInputs,
+  toggleResolutionScaleInfo,
+  validateResolutionInputs,
+  clearResolutionError,
 } from "../ui/resolutionPresetsUI.js";
 import { i18n } from "../i18n/I18nService.js";
 import {
@@ -99,21 +102,22 @@ function resolveNewDocSelectedDims() {
   const sel = document.getElementById("newDocSize");
   const rawSize = sel?.value || "64x64";
   if (rawSize === "custom") {
-    const w = Math.max(4, Math.min(MAX_GRID_DIM, Math.round(Number(document.getElementById("newDocCustomW")?.value || 64))));
-    const h = Math.max(4, Math.min(MAX_GRID_DIM, Math.round(Number(document.getElementById("newDocCustomH")?.value || 64))));
+    const w = Math.max(1, Math.min(MAX_GRID_DIM, Math.round(Number(document.getElementById("newDocCustomW")?.value || 64))));
+    const h = Math.max(1, Math.min(MAX_GRID_DIM, Math.round(Number(document.getElementById("newDocCustomH")?.value || 64))));
     return { w, h, isCustom: true };
   }
   const parsed = parseResolutionValue(rawSize) || { w: 64, h: 64 };
   return {
-    w: Math.max(4, Math.min(MAX_GRID_DIM, parsed.w)),
-    h: Math.max(4, Math.min(MAX_GRID_DIM, parsed.h)),
+    w: Math.max(1, Math.min(MAX_GRID_DIM, parsed.w)),
+    h: Math.max(1, Math.min(MAX_GRID_DIM, parsed.h)),
     isCustom: false,
   };
 }
 
 function syncNewDocScalePreview() {
+  clearResolutionError("newDocError");
   const { w, h } = resolveNewDocSelectedDims();
-  updateResolutionInfoBox("newDocScaleInfo", w, h);
+  updateResolutionInfoBox("newDocScaleInfo", w, h, "newDocScaleToggleLabel");
 }
 
 /**
@@ -139,7 +143,11 @@ export function openNewDocModal() {
   if (wInput) wInput.oninput = syncNewDocScalePreview;
   if (hInput) hInput.oninput = syncNewDocScalePreview;
   if (swapBtn) {
-    swapBtn.onclick = () => swapResolutionInputs("newDocCustomW", "newDocCustomH", "newDocScaleInfo");
+    swapBtn.onclick = () => swapResolutionInputs("newDocCustomW", "newDocCustomH", "newDocScaleInfo", syncNewDocScalePreview);
+  }
+  const toggleScaleBtn = document.getElementById("btnToggleNewDocScaleInfo");
+  if (toggleScaleBtn) {
+    toggleScaleBtn.onclick = () => toggleResolutionScaleInfo("newDocScaleInfo", "btnToggleNewDocScaleInfo");
   }
 
   syncModalState();
@@ -159,10 +167,15 @@ export function closeNewDocModal() {
 function createNewDocumentFromModal(e) {
   e.preventDefault();
   const nameInput = document.getElementById("newDocName");
+  const sizeSel = document.getElementById("newDocSize");
   const bgSelect = document.getElementById("newDocBg");
   const themeSelect = document.getElementById("newDocTheme");
 
   const docName = nameInput?.value.trim() || "sprite_01";
+  if (sizeSel?.value === "custom") {
+    const check = validateResolutionInputs("newDocCustomW", "newDocCustomH", "newDocError", MAX_GRID_DIM);
+    if (!check.ok) return;
+  }
   const { w, h } = resolveNewDocSelectedDims();
   const bgMode = bgSelect?.value || "transparent";
   const themeKey = themeSelect?.value || state.currentThemeKey || "db32";

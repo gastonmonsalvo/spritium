@@ -13,45 +13,45 @@ export const SQUARE_RESOLUTION_PRESETS = [16, 32, 64, 96, 128, 256, 512];
 /** @type {ResolutionPresetGroup[]} */
 export const RESOLUTION_PRESET_GROUPS = [
   {
-    id: "square",
-    labelKey: "res.cat.square",
+    id: "ratio1x1",
+    labelKey: "res.cat.ratio_1_1",
     presets: SQUARE_RESOLUTION_PRESETS.map((s) => ({ w: s, h: s, aspect: "1:1" })),
   },
   {
-    id: "widescreen16x9",
-    labelKey: "res.cat.widescreen_16_9",
+    id: "ratio16x9",
+    labelKey: "res.cat.ratio_16_9",
     presets: [
-      { w: 256, h: 144, aspect: "16:9", labelKey: "res.preset.ws_low" },
-      { w: 320, h: 180, aspect: "16:9", labelKey: "res.preset.ws_indie", recommended: true },
-      { w: 384, h: 216, aspect: "16:9", labelKey: "res.preset.ws_mid" },
-      { w: 480, h: 270, aspect: "16:9", labelKey: "res.preset.ws_hd" },
-      { w: 640, h: 360, aspect: "16:9", labelKey: "res.preset.ws_hibit", recommended: true },
+      { w: 256, h: 144, aspect: "16:9" },
+      { w: 320, h: 180, aspect: "16:9" },
+      { w: 384, h: 216, aspect: "16:9" },
+      { w: 480, h: 270, aspect: "16:9" },
+      { w: 640, h: 360, aspect: "16:9" },
     ],
   },
   {
-    id: "classic",
-    labelKey: "res.cat.classic",
+    id: "ratio4x3",
+    labelKey: "res.cat.ratio_4_3",
     presets: [
-      { w: 320, h: 240, aspect: "4:3", labelKey: "res.preset.classic_4_3", recommended: true },
-      { w: 320, h: 200, aspect: "16:10", labelKey: "res.preset.classic_16_10" },
-      { w: 256, h: 224, aspect: "8:7", labelKey: "res.preset.retro_16bit" },
-      { w: 256, h: 240, aspect: "16:15", labelKey: "res.preset.retro_8bit" },
+      { w: 320, h: 240, aspect: "4:3" },
+      { w: 320, h: 200, aspect: "16:10" },
+      { w: 256, h: 224, aspect: "8:7" },
+      { w: 256, h: 240, aspect: "16:15" },
     ],
   },
   {
-    id: "handheld",
-    labelKey: "res.cat.handheld",
+    id: "ratio3x2",
+    labelKey: "res.cat.ratio_3_2",
     presets: [
-      { w: 240, h: 160, aspect: "3:2", labelKey: "res.preset.handheld_3_2" },
-      { w: 160, h: 144, aspect: "10:9", labelKey: "res.preset.handheld_10_9" },
+      { w: 240, h: 160, aspect: "3:2" },
+      { w: 160, h: 144, aspect: "10:9" },
     ],
   },
   {
-    id: "vertical9x16",
-    labelKey: "res.cat.vertical_9_16",
+    id: "ratio9x16",
+    labelKey: "res.cat.ratio_9_16",
     presets: [
-      { w: 180, h: 320, aspect: "9:16", labelKey: "res.preset.vert_mobile" },
-      { w: 270, h: 480, aspect: "9:16", labelKey: "res.preset.vert_hd" },
+      { w: 180, h: 320, aspect: "9:16" },
+      { w: 270, h: 480, aspect: "9:16" },
     ],
   },
 ];

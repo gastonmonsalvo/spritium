@@ -74,9 +74,11 @@ export function applyUserPreferencesObject(raw, { persist = true } = {}) {
   state.gridCoordsConfig = { ...prefs.gridCoordsConfig };
   state.customGrid = { ...prefs.customGrid };
   state.centerGuidesConfig = { ...prefs.centerGuidesConfig };
+  state.symmetryGuidesConfig = { ...prefs.symmetryGuidesConfig };
   state.guidesOverlayConfig = { ...prefs.guidesOverlayConfig };
   state.baseGridConfig = { ...prefs.baseGridConfig };
   state.rulerConfig = { ...prefs.rulerConfig };
+  state.paletteViewConfig = { ...prefs.paletteViewConfig };
 
   if (persist) saveUserPreferences();
   syncViewTogglesUI();

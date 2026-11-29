@@ -2,12 +2,20 @@
  * paletteSwatchesUI.js: Renderizado de swatches activos/personalizados, menú contextual y chips de color 1°/2°.
  */
 
-import { state, pushState, clonePaletteMap } from "../core/state.js";
+import { state, pushState, clonePaletteMap, subscribe } from "../core/state.js";
 import { renderAll } from "../canvas/canvas.js";
 import { syncTilemapLayerToGrid } from "../state/TilemapModel.js";
-import { setStatus, refreshIcons } from "../ui/index.js";
+import { setStatus, refreshIcons, saveUserPreferences } from "../ui/index.js";
 import { i18n } from "../i18n/I18nService.js";
 import { saveUserPalette } from "../core/palettes.js";
+import {
+  PALETTE_SWATCH_SIZES,
+  VALID_PALETTE_SORT_MODES,
+  normalizePaletteBoxHeight,
+  normalizeSwatchSizeKey,
+  computePaletteUsageCounts,
+  sortPaletteEntries,
+} from "./paletteSortCore.js";
 
 export const FREE_BRUSH_IDX = 9999;
 export const FREE_SECONDARY_IDX = 9998;
@@ -248,20 +256,215 @@ function bindTouchLongPress(el, onLongPress) {
   el.addEventListener("pointermove", clear);
 }
 
+function getPaletteViewCfg() {
+  if (!state.paletteViewConfig) {
+    state.paletteViewConfig = {
+      sortMode: "default",
+      sortDir: "asc",
+      onlyUsed: false,
+      swatchSize: "m",
+      boxHeight: null,
+    };
+  }
+  return state.paletteViewConfig;
+}
+
+/** Aplica las variables CSS de tamaño de swatch y altura de `#palette-bar` (respetando `--ui-scale-factor`). */
+export function applyPaletteViewCssVars() {
+  if (typeof document === "undefined") return;
+  const bar = document.getElementById("palette-bar");
+  const customBar = document.getElementById("custom-palette-bar");
+  const cfg = getPaletteViewCfg();
+  const sizeKey = normalizeSwatchSizeKey(cfg.swatchSize);
+  const swatchPx = PALETTE_SWATCH_SIZES[sizeKey] || 22;
+
+  for (const el of [bar, customBar]) {
+    if (el) el.style.setProperty("--palette-swatch-size", `${swatchPx}px`);
+  }
+  if (bar) {
+    const h = normalizePaletteBoxHeight(cfg.boxHeight);
+    if (h !== null) {
+      bar.style.setProperty("--palette-box-height", `${h}px`);
+      bar.classList.add("has-custom-height");
+    } else {
+      bar.style.removeProperty("--palette-box-height");
+      bar.classList.remove("has-custom-height");
+    }
+  }
+}
+
+/** Sincroniza los controles visuales de ordenamiento/filtrado/tamaño de paleta. */
+export function syncPaletteViewUI() {
+  if (typeof document === "undefined") return;
+  const cfg = getPaletteViewCfg();
+  applyPaletteViewCssVars();
+
+  const sortSel = /** @type {HTMLSelectElement | null} */ (document.getElementById("paletteSortMode"));
+  if (sortSel) sortSel.value = cfg.sortMode || "default";
+
+  const dirBtn = document.getElementById("btnPaletteSortDir");
+  if (dirBtn) {
+    const isDesc = cfg.sortDir === "desc";
+    dirBtn.classList.toggle("active", isDesc);
+    dirBtn.dataset.dir = cfg.sortDir || "asc";
+    dirBtn.title = i18n.t(isDesc ? "palette.sort_dir_desc" : "palette.sort_dir_asc");
+    const iconEl = dirBtn.querySelector("i, svg");
+    if (iconEl) {
+      iconEl.setAttribute("data-lucide", isDesc ? "arrow-down-wide-narrow" : "arrow-up-narrow-wide");
+      refreshIcons(dirBtn);
+    }
+  }
+
+  const usedBtn = document.getElementById("btnPaletteOnlyUsed");
+  if (usedBtn) usedBtn.classList.toggle("active", Boolean(cfg.onlyUsed));
+
+  document.querySelectorAll("[data-palette-swatch-size]").forEach((btn) => {
+    btn.classList.toggle("active", btn.getAttribute("data-palette-swatch-size") === normalizeSwatchSizeKey(cfg.swatchSize));
+  });
+}
+
+export function setPaletteSortMode(mode) {
+  const cfg = getPaletteViewCfg();
+  cfg.sortMode = VALID_PALETTE_SORT_MODES.includes(mode) ? mode : "default";
+  if (cfg.sortMode === "usage") cfg.sortDir = "desc";
+  saveUserPreferences();
+  syncPaletteViewUI();
+  buildPaletteUI();
+  renderCustomPaletteUI();
+}
+
+export function togglePaletteSortDir() {
+  const cfg = getPaletteViewCfg();
+  cfg.sortDir = cfg.sortDir === "desc" ? "asc" : "desc";
+  saveUserPreferences();
+  syncPaletteViewUI();
+  buildPaletteUI();
+  renderCustomPaletteUI();
+}
+
+export function togglePaletteOnlyUsed() {
+  const cfg = getPaletteViewCfg();
+  cfg.onlyUsed = !cfg.onlyUsed;
+  saveUserPreferences();
+  syncPaletteViewUI();
+  buildPaletteUI();
+  renderCustomPaletteUI();
+}
+
+export function setPaletteSwatchSize(sizeKey) {
+  const cfg = getPaletteViewCfg();
+  cfg.swatchSize = normalizeSwatchSizeKey(sizeKey);
+  saveUserPreferences();
+  syncPaletteViewUI();
+}
+
+let paletteResizerInitialized = false;
+
+/** Inicializa el handle vertical para redimensionar `#palette-bar` y sincroniza cambios de preferencias. */
+export function initPaletteBoxResizer() {
+  if (typeof document === "undefined" || paletteResizerInitialized) return;
+  paletteResizerInitialized = true;
+
+  subscribe("prefs:changed", () => {
+    syncPaletteViewUI();
+    buildPaletteUI();
+    renderCustomPaletteUI();
+  });
+
+  const handle = document.getElementById("paletteBoxResizer");
+  const bar = document.getElementById("palette-bar");
+  if (!handle || !bar) return;
+
+  let startY = 0;
+  let startH = 156;
+  let dragging = false;
+
+  const onMove = (clientY) => {
+    if (!dragging) return;
+    const cfg = getPaletteViewCfg();
+    const scaleStr = getComputedStyle(document.body).getPropertyValue("--ui-scale-factor");
+    const uiFactor = Math.max(1, parseFloat(scaleStr) || 1);
+    const nextLogical = (startH + (clientY - startY)) / uiFactor;
+    cfg.boxHeight = normalizePaletteBoxHeight(nextLogical);
+    applyPaletteViewCssVars();
+  };
+
+  const onStop = () => {
+    if (!dragging) return;
+    dragging = false;
+    handle.classList.remove("dragging");
+    document.body.style.userSelect = "";
+    saveUserPreferences();
+  };
+
+  handle.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    dragging = true;
+    startY = e.clientY;
+    startH = bar.getBoundingClientRect().height || 156;
+    handle.classList.add("dragging");
+    document.body.style.userSelect = "none";
+  });
+
+  handle.addEventListener("dblclick", () => {
+    const cfg = getPaletteViewCfg();
+    cfg.boxHeight = null;
+    applyPaletteViewCssVars();
+    saveUserPreferences();
+  });
+
+  window.addEventListener("pointermove", (e) => onMove(e.clientY));
+  window.addEventListener("pointerup", onStop);
+  window.addEventListener("pointercancel", onStop);
+}
+
 /** Renderiza los swatches de la paleta activa en `#palette-bar`. */
 export function buildPaletteUI() {
   if (typeof document === "undefined") return;
   const bar = document.getElementById("palette-bar");
   if (!bar || !state.paletteMap) return;
+  applyPaletteViewCssVars();
   bar.innerHTML = "";
   const entries = Object.entries(state.paletteMap);
   const customSet = new Set(state.customColorIndices || []);
   const maxSwatches = 128;
-  let rendered = 0;
 
+  const baseEntries = [];
   for (const [idxStr, hexColor] of entries) {
     const idx = Number(idxStr);
     if (idx === 0 || idx === FREE_BRUSH_IDX || idx === FREE_SECONDARY_IDX || customSet.has(idx) || !hexColor) continue;
+    baseEntries.push({ idx, hex: hexColor });
+  }
+
+  const cfg = getPaletteViewCfg();
+  const needsUsage = cfg.sortMode === "usage" || Boolean(cfg.onlyUsed);
+  const usageCounts = needsUsage
+    ? computePaletteUsageCounts({
+        layers: state.layers,
+        grid: state.grid,
+        frames: state.frames,
+      })
+    : null;
+
+  const sortedEntries = sortPaletteEntries(baseEntries, {
+    mode: cfg.sortMode,
+    dir: cfg.sortDir,
+    onlyUsed: Boolean(cfg.onlyUsed),
+    usageCounts,
+  });
+
+  if (sortedEntries.length === 0 && cfg.onlyUsed) {
+    const empty = document.createElement("div");
+    empty.className = "palette-empty-hint";
+    empty.textContent = i18n.t("palette.no_used_swatches");
+    bar.appendChild(empty);
+    renderActiveColorsIndicator();
+    return;
+  }
+
+  let rendered = 0;
+  for (const { idx, hex: hexColor, usage } of sortedEntries) {
     if (rendered >= maxSwatches) break;
     rendered++;
 
@@ -269,7 +472,8 @@ export function buildPaletteUI() {
     swatch.className = "color-swatch" + (idx === state.currentColorIndex ? " active" : "") + (idx === state.secondaryColorIndex ? " secondary-active" : "");
     swatch.style.backgroundColor = hexColor;
     const rampName = getRampLabel(idx);
-    swatch.title = `[#${idx}] ${rampName} (${hexColor}) · Clic Izq: 1° | Clic Der: opciones`;
+    const usageTag = needsUsage ? ` · ${usage} px` : "";
+    swatch.title = `[#${idx}] ${rampName} (${hexColor}${usageTag}) · Clic Izq: 1° | Clic Der: opciones`;
     swatch.addEventListener("click", () => { state.currentColorIndex = idx; highlightCurrentSwatch(); setStatus({ key: "log.swatch_p1", params: { idx, ramp: rampName, hex: hexColor } }); });
     swatch.addEventListener("contextmenu", (e) => { e.preventDefault(); e.stopPropagation(); openSwatchContextMenu(e.clientX, e.clientY, idx, hexColor, { isCustom: false }); });
     bindTouchLongPress(swatch, (cx, cy) => openSwatchContextMenu(cx, cy, idx, hexColor, { isCustom: false }));
@@ -287,15 +491,19 @@ export function buildPaletteUI() {
   }
 }
 
-/** Renderiza la barra de muestras libres personalizadas. */
+/** Renderiza la barra de muestras libres personalizadas aplicando el mismo orden/filtro visual. */
 export function renderCustomPaletteUI() {
   if (typeof document === "undefined") return;
   const container = document.getElementById("custom-palette-bar");
   if (!container || !state.paletteMap) return;
+  applyPaletteViewCssVars();
   container.innerHTML = "";
 
-  const validIndices = state.customColorIndices.filter((idx) => Boolean(state.paletteMap[idx]));
-  if (validIndices.length === 0) {
+  const validEntries = state.customColorIndices
+    .filter((idx) => Boolean(state.paletteMap[idx]))
+    .map((idx) => ({ idx, hex: state.paletteMap[idx] }));
+
+  if (validEntries.length === 0) {
     const empty = document.createElement("div");
     empty.className = "palette-empty-hint";
     empty.textContent = i18n.t("palette.no_custom_swatches");
@@ -303,12 +511,37 @@ export function renderCustomPaletteUI() {
     return;
   }
 
-  for (const idx of validIndices) {
-    const col = state.paletteMap[idx];
+  const cfg = getPaletteViewCfg();
+  const needsUsage = cfg.sortMode === "usage" || Boolean(cfg.onlyUsed);
+  const usageCounts = needsUsage
+    ? computePaletteUsageCounts({
+        layers: state.layers,
+        grid: state.grid,
+        frames: state.frames,
+      })
+    : null;
+
+  const sortedEntries = sortPaletteEntries(validEntries, {
+    mode: cfg.sortMode,
+    dir: cfg.sortDir,
+    onlyUsed: Boolean(cfg.onlyUsed),
+    usageCounts,
+  });
+
+  if (sortedEntries.length === 0 && cfg.onlyUsed) {
+    const empty = document.createElement("div");
+    empty.className = "palette-empty-hint";
+    empty.textContent = i18n.t("palette.no_used_swatches");
+    container.appendChild(empty);
+    return;
+  }
+
+  for (const { idx, hex: col, usage } of sortedEntries) {
     const swatch = document.createElement("div");
     swatch.className = "color-swatch";
     swatch.style.background = col;
-    swatch.title = `Color Libre #${idx}: ${col} (Clic Der: opciones)`;
+    const usageTag = needsUsage ? ` · ${usage} px` : "";
+    swatch.title = `Color Libre #${idx}: ${col}${usageTag} (Clic Der: opciones)`;
     if (state.currentColorIndex === idx) swatch.classList.add("active");
     if (state.secondaryColorIndex === idx) swatch.classList.add("secondary-active");
     swatch.onclick = () => { state.currentColorIndex = idx; highlightCurrentSwatch(); setStatus({ key: "log.free_sel", params: { hex: col } }); };

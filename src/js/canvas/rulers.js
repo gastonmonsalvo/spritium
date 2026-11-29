@@ -3,8 +3,9 @@
  * con indicador en vivo de la coordenada del cursor.
  */
 
-import { CANVAS_PX, state, getGridDims } from "../core/state.js";
+import { CANVAS_PX, state, getGridDims, isSymmetryActive, getSymmetryPivot } from "../core/state.js";
 import { computeRulerMetrics } from "./rulersCore.js";
+import { getVisibleSymmetryAxesFlags } from "./symmetryDragCore.js";
 
 export { getTickStep, resolveRulerSteps, computeRulerMetrics } from "./rulersCore.js";
 
@@ -196,6 +197,46 @@ export function renderRulers() {
       lCtx.lineTo(thickness, pos);
       lCtx.closePath();
       lCtx.fill();
+    }
+  }
+
+  // Marcadores de ejes de simetría (fuera del canvas, alto contraste sobre la regla, arrastrables directo)
+  if (isSymmetryActive()) {
+    const { axisX, axisY } = getSymmetryPivot(w, h);
+    const { showX, showY, showDiagMain, showDiagAnti, showPivot } = getVisibleSymmetryAxesFlags(state);
+    const hasDiagonal = showDiagMain || showDiagAnti;
+    const dotColor = hasDiagonal
+      ? (isLight ? "#7c3aed" : "#c084fc")
+      : (isLight ? "#0284c7" : "#38bdf8");
+    const strokeCol = isLight ? "#ffffff" : "#09090b";
+    const radius = isTouchLike ? 5 : 4;
+    const drawSymMarker = (rCtx, cx, cy, active) => {
+      rCtx.save();
+      rCtx.fillStyle = active ? "#fef08a" : dotColor;
+      rCtx.strokeStyle = strokeCol;
+      rCtx.lineWidth = 1.5;
+      rCtx.beginPath();
+      if (hasDiagonal) {
+        const d = radius + 0.5;
+        rCtx.moveTo(cx, cy - d);
+        rCtx.lineTo(cx + d, cy);
+        rCtx.lineTo(cx, cy + d);
+        rCtx.lineTo(cx - d, cy);
+        rCtx.closePath();
+      } else {
+        rCtx.arc(cx, cy, radius, 0, Math.PI * 2);
+      }
+      rCtx.fill();
+      rCtx.stroke();
+      rCtx.restore();
+    };
+    if (showX || showPivot) {
+      const posX = Math.floor((centerTx * w + axisX) * cellPx) + 0.5;
+      drawSymMarker(tCtx, posX, thickness - radius - 2, state.symmetryDragTarget === "x" || state.symmetryHoverTarget === "x");
+    }
+    if (showY || showPivot) {
+      const posY = Math.floor((centerTy * h + axisY) * cellPx) + 0.5;
+      drawSymMarker(lCtx, thickness - radius - 2, posY, state.symmetryDragTarget === "y" || state.symmetryHoverTarget === "y");
     }
   }
 }

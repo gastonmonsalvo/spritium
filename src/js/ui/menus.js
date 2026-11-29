@@ -91,24 +91,43 @@ export function setupCustomSelects() {
       });
     };
 
+    const appendOptionBtn = (opt) => {
+      if (opt.dataset?.dividerBefore === "true") {
+        const divider = document.createElement("div");
+        divider.className = "custom-select-divider";
+        menu.appendChild(divider);
+      }
+      const optBtn = document.createElement("button");
+      optBtn.type = "button";
+      optBtn.className = "custom-select-option";
+      optBtn.dataset.value = opt.value;
+      optBtn.textContent = opt.textContent;
+      optBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (sel.value !== opt.value) {
+          nativeValueDesc.set.call(sel, opt.value);
+          sel.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        syncView();
+        wrapper.classList.remove("open");
+      });
+      menu.appendChild(optBtn);
+    };
+
     const rebuildOptions = () => {
       menu.innerHTML = "";
-      Array.from(sel.options).forEach((opt) => {
-        const optBtn = document.createElement("button");
-        optBtn.type = "button";
-        optBtn.className = "custom-select-option";
-        optBtn.dataset.value = opt.value;
-        optBtn.textContent = opt.textContent;
-        optBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          if (sel.value !== opt.value) {
-            nativeValueDesc.set.call(sel, opt.value);
-            sel.dispatchEvent(new Event("change", { bubbles: true }));
-          }
-          syncView();
-          wrapper.classList.remove("open");
-        });
-        menu.appendChild(optBtn);
+      Array.from(sel.children).forEach((child) => {
+        if (child.tagName === "OPTGROUP") {
+          const groupLabel = document.createElement("div");
+          groupLabel.className = "custom-select-group";
+          groupLabel.textContent = child.getAttribute("label") || "";
+          menu.appendChild(groupLabel);
+          Array.from(child.children).forEach((opt) => {
+            if (opt.tagName === "OPTION") appendOptionBtn(opt);
+          });
+        } else if (child.tagName === "OPTION") {
+          appendOptionBtn(child);
+        }
       });
       syncView();
     };

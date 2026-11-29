@@ -306,7 +306,7 @@ export function renderAll() {
   drawRulerGuides(ctx, tileOriginX, tileOriginY, baseW, baseH, w, h, zoom);
 
   runCanvasOverlays(ctx, cellSize, tileOriginX, tileOriginY, baseW, baseH, zoom);
-  drawSymmetryAxes(ctx, tileOriginX, tileOriginY, baseW, baseH);
+  drawSymmetryAxes(ctx, tileOriginX, tileOriginY, baseW, baseH, zoom);
   if (isTiled) {
     drawTiledCenterBorder(ctx, isTiled, tileOriginX, tileOriginY, baseW, baseH, zoom);
   }

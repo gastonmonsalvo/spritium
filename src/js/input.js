@@ -3,7 +3,7 @@
  * más fachada de re-exportación para keyboardShortcuts.js.
  */
 
-import { state, getGridDims, isSymmetryActive } from "./core/state.js";
+import { state, getGridDims, isSymmetryActive, getSymmetryPivot } from "./core/state.js";
 import { renderAll, getGridCoordinates, getFloatGridCoordinates, zoomAtClientPoint, trackCanvasPointer } from "./canvas/canvas.js";
 import { createFreeTransformController, getFreeTransformCursor } from "./tools/freeTransform.js";
 import { renderRulers } from "./canvas/rulers.js";
@@ -15,7 +15,16 @@ import { syncLinkedCelsForActiveLayer } from "./workspace/timelineMatrix.js";
 import { isTilemapTileModeActive, getTilemapToolStrategy, reconcileActiveTilemapLayer } from "./workspace/tilemap.js";
 import { pickColorAt, isInsideSelection } from "./tools/tools.js";
 import { TOOL_STRATEGIES } from "./tools/toolStrategies.js";
-import { getToolCursorCss, setStatus, applySymmetryAxisFromCanvasPoint, syncSymmetryControlsUI, closeMobileDrawers } from "./ui/index.js";
+import {
+  getToolCursorCss,
+  setStatus,
+  setBrushSize,
+  applySymmetryAxisDragUpdate,
+  resetSymmetryAxes,
+  syncSymmetryControlsUI,
+  closeMobileDrawers,
+} from "./ui/index.js";
+import { getVisibleSymmetryAxesFlags, hitTestSymmetryHandle } from "./canvas/symmetryDragCore.js";
 import { highlightCurrentSwatch, syncCanvasColorsToPalette } from "./workspace/paletteManager.js";
 import { closeCanvasContextMenu, openCanvasContextMenu } from "./ui/canvasContextMenu.js";
 import { getActiveFocusZone, performUndo, performRedo, setupKeyboardShortcuts } from "./keyboardShortcuts.js";
@@ -49,15 +58,39 @@ function applyCustomGridConstraints(x, y, ptr, phase) {
   return { x: res.x, y: res.y };
 }
 
-function wantsSymmetryAxisDrag(e) {
-  return shouldDragSymmetryAxis({
+function findSymmetryHit(e, canvas) {
+  if (!canvas || !isSymmetryActive()) return null;
+  const { rawX, rawY } = getFloatGridCoordinates(e, canvas);
+  const { w, h } = getGridDims();
+  const { axisX, axisY } = getSymmetryPivot(w, h);
+  const screenCellPx = Math.max(0.25, (canvas.clientWidth || w) / Math.max(1, w));
+  const flags = getVisibleSymmetryAxesFlags(state);
+  return hitTestSymmetryHandle({
+    rawX,
+    rawY,
+    axisX,
+    axisY,
+    gridW: w,
+    gridH: h,
+    screenCellPx,
+    flags,
+  });
+}
+
+function resolveSymmetryDragIntent(e, canvas) {
+  const hit = findSymmetryHit(e, canvas);
+  const allowed = shouldDragSymmetryAxis({
     symmetryActive: isSymmetryActive(),
+    freeTransformActive: Boolean(state.freeTransform),
     isMovingSymmetryAxis: state.isMovingSymmetryAxis,
+    isEdgeHandleHit: Boolean(hit?.isEdgeHandle),
+    hasAxisOrPivotHit: Boolean(hit),
     altKey: e?.altKey,
     ctrlKey: e?.ctrlKey,
     shiftKey: e?.shiftKey,
     currentTool: state.currentTool,
   });
+  return allowed ? { hit } : null;
 }
 
 function findRulerGuideHit(e, canvas) {
@@ -176,23 +209,34 @@ function handleCanvasMouseDown(e, canvas, ptr) {
       return;
     }
   }
-  if (e.button === 0 && wantsSymmetryAxisDrag(e)) {
-    e.preventDefault();
-    ptr.isDraggingSymmetry = true;
-    ptr.activeStrategy = null;
+  if (state.freeTransform) {
     const { rawX, rawY } = getFloatGridCoordinates(e, canvas);
-    applySymmetryAxisFromCanvasPoint(rawX, rawY);
-    canvas.style.cursor = "move";
+    ptr.ftController.onDown({ rawX, rawY, button: e.button, event: e });
+    ptr.activeStrategy = null;
+    return;
+  }
+  const symIntent = e.button === 0 ? resolveSymmetryDragIntent(e, canvas) : null;
+  if (symIntent) {
+    e.preventDefault();
+    const { rawX, rawY } = getFloatGridCoordinates(e, canvas);
+    const hit = symIntent.hit;
+    if (hit?.isEdgeHandle && e.detail === 2) {
+      resetSymmetryAxes();
+      return;
+    }
+    const target = hit?.target || "pivot";
+    const grabDx = hit ? hit.grabDx : 0;
+    const grabDy = hit ? hit.grabDy : 0;
+    ptr.isDraggingSymmetry = true;
+    ptr.symmetryDrag = { target, grabDx, grabDy };
+    ptr.activeStrategy = null;
+    state.symmetryDragTarget = target;
+    applySymmetryAxisDragUpdate({ rawX, rawY, target, grabDx, grabDy, snapInteger: Boolean(e.shiftKey) });
+    canvas.style.cursor = hit?.cursor || "move";
     return;
   }
   if (!READ_ONLY_TOOLS.has(state.currentTool) && isActiveLayerLocked()) {
     setStatus({ key: "log.layer_locked" }, true);
-    ptr.activeStrategy = null;
-    return;
-  }
-  if (state.freeTransform) {
-    const { rawX, rawY } = getFloatGridCoordinates(e, canvas);
-    ptr.ftController.onDown({ rawX, rawY, button: e.button, event: e });
     ptr.activeStrategy = null;
     return;
   }
@@ -213,11 +257,20 @@ function handleCanvasMouseMove(e, canvas, ptr) {
   renderGridCoordsOverlay();
   setDistanceMeasureActive(Boolean(e.ctrlKey));
   if (!ptr.isMouseDown) handleHoverPreview(x, y, ptr);
+  if (state.activeGuideDrag) return;
   if (ptr.isPanning && ptr.panStart) { updatePanScroll(e, ptr, canvas); return; }
   if (ptr.isDraggingSymmetry) {
     const { rawX, rawY } = getFloatGridCoordinates(e, canvas);
-    applySymmetryAxisFromCanvasPoint(rawX, rawY);
-    canvas.style.cursor = "move";
+    const drag = ptr.symmetryDrag || { target: "pivot", grabDx: 0, grabDy: 0 };
+    applySymmetryAxisDragUpdate({
+      rawX,
+      rawY,
+      target: drag.target,
+      grabDx: drag.grabDx,
+      grabDy: drag.grabDy,
+      snapInteger: Boolean(e.shiftKey),
+    });
+    canvas.style.cursor = drag.target === "x" ? "col-resize" : drag.target === "y" ? "row-resize" : "move";
     return;
   }
   if (state.freeTransform) {
@@ -231,11 +284,17 @@ function handleCanvasMouseMove(e, canvas, ptr) {
     !altResizeCursor && e.altKey && !e.ctrlKey && !e.shiftKey && !state.isMovingSymmetryAxis && !ALT_SELECTION_TOOLS.has(state.currentTool)
       ? findRulerGuideHit(e, canvas)
       : null;
+  const symIntent = !altResizeCursor && !altGuideHover ? resolveSymmetryDragIntent(e, canvas) : null;
+  const nextHoverTarget = symIntent?.hit ? symIntent.hit.target : null;
+  if (state.symmetryHoverTarget !== nextHoverTarget) {
+    state.symmetryHoverTarget = nextHoverTarget;
+    renderAll();
+  }
   const toolCursor = altResizeCursor
     || (altGuideHover
       ? (altGuideHover.guide.axis === "h" ? "row-resize" : "col-resize")
-      : wantsSymmetryAxisDrag(e)
-        ? "move"
+      : symIntent
+        ? (symIntent.hit?.cursor || "move")
         : getToolCursorCss(state.currentTool));
   if (canvas.style.cursor !== toolCursor) canvas.style.cursor = toolCursor;
   if (TOOL_STRATEGIES[state.currentTool]?.hasPendingSession?.()) {
@@ -260,12 +319,23 @@ function handleWindowMouseUp(e, canvas, ptr) {
   }
   if (ptr.isDraggingSymmetry) {
     ptr.isDraggingSymmetry = false;
+    ptr.symmetryDrag = null;
     ptr.isMouseDown = false;
+    state.symmetryDragTarget = null;
     if (state.isMovingSymmetryAxis) {
       state.isMovingSymmetryAxis = false;
       syncSymmetryControlsUI();
     }
     canvas.style.cursor = getToolCursorCss(state.currentTool);
+    renderAll();
+    setStatus({ key: "status.sym_axis_moved" });
+    return;
+  }
+  if (state.activeSymmetryRulerDrag) {
+    state.activeSymmetryRulerDrag = null;
+    state.symmetryDragTarget = null;
+    canvas.style.cursor = getToolCursorCss(state.currentTool);
+    renderAll();
     setStatus({ key: "status.sym_axis_moved" });
     return;
   }
@@ -340,6 +410,13 @@ export function setupMouseEvents(canvas) {
   });
   const handleCanvasWheelZoom = (e) => {
     const container = document.getElementById("canvasContainer");
+    if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+      e.preventDefault();
+      const cur = Math.max(1, Number(state.brushSize) || 1);
+      const step = e.shiftKey ? 4 : cur >= 16 ? 2 : 1;
+      setBrushSize(cur + (e.deltaY < 0 ? step : -step));
+      return;
+    }
     if (e.shiftKey && !e.ctrlKey && !e.metaKey) {
       e.preventDefault();
       if (container) container.scrollLeft += Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
@@ -453,7 +530,28 @@ export function setupMouseEvents(canvas) {
   });
   window.addEventListener("pointermove", (e) => {
     if (canvasResizeDrag.onMove(e)) return;
-    if (state.activeGuideDrag) {
+    if (state.activeSymmetryRulerDrag) {
+      const { rawX, rawY } = getFloatGridCoordinates(e, canvas);
+      const axis = state.activeSymmetryRulerDrag.axis;
+      applySymmetryAxisDragUpdate({
+        rawX,
+        rawY,
+        target: axis,
+        grabDx: 0,
+        grabDy: 0,
+        snapInteger: Boolean(e.shiftKey),
+      });
+      return;
+    }
+    if (state.activeSymmetryRulerDrag) {
+    state.activeSymmetryRulerDrag = null;
+    state.symmetryDragTarget = null;
+    canvas.style.cursor = getToolCursorCss(state.currentTool);
+    renderAll();
+    setStatus({ key: "status.sym_axis_moved" });
+    return;
+  }
+  if (state.activeGuideDrag) {
       const { rawX, rawY } = getFloatGridCoordinates(e, canvas);
       const { w, h } = getGridDims();
       const drag = state.activeGuideDrag;
@@ -512,6 +610,23 @@ export function setupMouseEvents(canvas) {
         (g) => g.axis === targetAxis && Math.abs(g.pos - targetPos) <= tol,
       );
     };
+    const findSymmetryOnRuler = (e) => {
+      if (!isSymmetryActive()) return false;
+      const { rawX, rawY } = getFloatGridCoordinates(e, canvas);
+      const { w, h } = getGridDims();
+      const { axisX, axisY } = getSymmetryPivot(w, h);
+      const flags = getVisibleSymmetryAxesFlags(state);
+      const cellPx = Math.max(1, (canvas.clientWidth || w) / Math.max(1, w));
+      const hitPx = e.pointerType === "touch" || e.pointerType === "pen" ? 18 : 11;
+      const tol = Math.max(0.5, hitPx / cellPx);
+      if (axis === "h" && (flags.showX || flags.showPivot)) {
+        return Math.abs(rawX - axisX) <= tol;
+      }
+      if (axis === "v" && (flags.showY || flags.showPivot)) {
+        return Math.abs(rawY - axisY) <= tol;
+      }
+      return false;
+    };
     el.addEventListener("pointerdown", (e) => {
       if (e.button === 2) {
         const idx = findGuideAlongRuler(e);
@@ -524,6 +639,17 @@ export function setupMouseEvents(canvas) {
       }
       if (e.button !== 0) return;
       e.preventDefault();
+      if (findSymmetryOnRuler(e)) {
+        const symAxis = axis === "h" ? "x" : "y";
+        if (e.detail === 2) {
+          resetSymmetryAxes();
+          return;
+        }
+        state.activeSymmetryRulerDrag = { axis: symAxis };
+        state.symmetryDragTarget = symAxis;
+        renderAll();
+        return;
+      }
       const hitIdx = findGuideAlongRuler(e);
       if (hitIdx !== -1) {
         const g = state.rulerGuides[hitIdx];

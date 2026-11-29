@@ -225,6 +225,8 @@ export function renderTilesetModule() {
     </section>`;
 }
 
+const RADIAL_45_SVG_ICON = `<svg class="ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="2.5" x2="12" y2="21.5"/><line x1="2.5" y1="12" x2="21.5" y2="12"/><line x1="5.3" y1="5.3" x2="18.7" y2="18.7"/><line x1="18.7" y1="5.3" x2="5.3" y2="18.7"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/></svg>`;
+
 /** Renderiza los módulos de Simetría, Transformaciones, Zoom y barra de Logs. */
 export function renderUtilityModules() {
   const alignBtnsHtml = renderList(ALIGN_BUTTON_ITEMS, (a) => `<button type="button" class="tool-btn" data-action="alignAction" data-action-arg="${a.arg}" style="flex: ${a.flex}" data-i18n-title="${a.titleKey}" title="${tAttr(a.titleKey)}"><i data-lucide="${a.icon}" class="ui-icon-sm"></i>${a.emptySpan ? "<span></span>" : ""}</button>`);
@@ -237,7 +239,7 @@ export function renderUtilityModules() {
         <button type="button" class="tool-btn" id="toolMirrorDiagMain" data-action="toggleMirrorDiagMain" data-i18n-title="title.mirror_diag_main" title="${tAttr("title.mirror_diag_main")}"><span>╲</span></button>
         <button type="button" class="tool-btn" id="toolMirrorDiagAnti" data-action="toggleMirrorDiagAnti" data-i18n-title="title.mirror_diag_anti" title="${tAttr("title.mirror_diag_anti")}"><span>╱</span></button>
         <button type="button" class="tool-btn" id="toolMirrorRadial90" data-action="toggleMirrorRadial" data-action-arg="rot90" data-i18n-title="title.mirror_r90" title="${tAttr("title.mirror_r90")}"><i data-lucide="refresh-cw" class="ui-icon-sm"></i><span>90°</span></button>
-        <button type="button" class="tool-btn" id="toolMirrorRadial45" data-action="toggleMirrorRadial" data-action-arg="oct45" data-i18n-title="title.mirror_r45" title="${tAttr("title.mirror_r45")}"><i data-lucide="sparkles" class="ui-icon-sm"></i><span>45°</span></button>
+        <button type="button" class="tool-btn" id="toolMirrorRadial45" data-action="toggleMirrorRadial" data-action-arg="oct45" data-i18n-title="title.mirror_r45" title="${tAttr("title.mirror_r45")}">${RADIAL_45_SVG_ICON}<span>45°</span></button>
         <button type="button" class="tool-btn active" id="btnToggleGrid" data-action="toggleGrid" data-i18n-title="title.grid_btn" title="${tAttr("title.grid_btn")}"><i data-lucide="grid-3x3" class="ui-icon-sm"></i><span data-i18n="btn.grid">${tAttr("btn.grid")}</span></button>
       </div>
       <div id="symmetryConfigBox" class="panel-section-card" style="display: none; flex-direction: column; gap: 5px; padding: 6px; margin-top: 2px">

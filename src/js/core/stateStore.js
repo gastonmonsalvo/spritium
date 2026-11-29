@@ -183,7 +183,8 @@ export const state = {
   showRulers: true,
   showGridCoords: false,
   gridCoordsConfig: {
-    color: "#38bdf8",
+    color: "#030f14",
+    autoColor: true,
     opacity: 0.14,
     showGuides: true,
     showBadge: true,
@@ -221,6 +222,21 @@ export const state = {
   rulerConfig: {
     mode: "auto",
     step: 8,
+  },
+  symmetryGuidesConfig: {
+    color: "#030f14",
+    diagColor: "#a855f7",
+    autoColor: true,
+    thickness: 1.5,
+    opacity: 0.9,
+    lineStyle: "dashed",
+  },
+  paletteViewConfig: {
+    sortMode: "default",
+    sortDir: "asc",
+    onlyUsed: false,
+    swatchSize: "m",
+    boxHeight: null,
   },
   showPixelCursor: false,
   pixelCursorConfig: {
@@ -315,8 +331,8 @@ export function getGridDims() {
  * @param {number} [newHeight=newWidth]
  */
 export function setGridSize(newWidth, newHeight = newWidth) {
-  const w = Math.max(4, Math.min(MAX_GRID_DIM, Math.round(Number(newWidth) || 64)));
-  const h = Math.max(4, Math.min(MAX_GRID_DIM, Math.round(Number(newHeight) || w)));
+  const w = Math.max(1, Math.min(MAX_GRID_DIM, Math.round(Number(newWidth) || 64)));
+  const h = Math.max(1, Math.min(MAX_GRID_DIM, Math.round(Number(newHeight) || w)));
   state.gridWidth = w;
   state.gridHeight = h;
   state.gridSize = Math.max(w, h);

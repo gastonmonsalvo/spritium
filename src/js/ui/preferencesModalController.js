@@ -106,11 +106,15 @@ export function syncPreferencesModalControls() {
   if (rStepWrap) rStepWrap.style.display = rCfg.mode === "fixed" ? "inline-flex" : "none";
   setChecked("chkPrefShowGridCoords", Boolean(state.showGridCoords));
   const gc = state.gridCoordsConfig || DEFAULT_USER_PREFS.gridCoordsConfig;
+  const gcAuto = gc.autoColor !== false;
   setChecked("chkPrefGridCoordsGuides", gc.showGuides !== false);
   setChecked("chkPrefGridCoordsBadge", gc.showBadge !== false);
+  setChecked("chkPrefGridCoordsAutoColor", gcAuto);
   setVal("prefGridCoordsOpacity", Math.round((gc.opacity ?? 0.14) * 100));
   setText("prefGridCoordsOpacityVal", `${Math.round((gc.opacity ?? 0.14) * 100)}%`);
-  syncSwatchButton("prefGridCoordsColorBtn", gc.color || "#38bdf8");
+  syncSwatchButton("prefGridCoordsColorBtn", gc.color || "#030f14");
+  const gcColorBtnSync = document.getElementById("prefGridCoordsColorBtn");
+  if (gcColorBtnSync) gcColorBtnSync.style.opacity = gcAuto ? "0.45" : "1";
 
   const cg = state.customGrid || DEFAULT_USER_PREFS.customGrid;
   setChecked("chkPrefCustomGrid", Boolean(cg.enabled));
@@ -141,6 +145,22 @@ export function syncPreferencesModalControls() {
   syncSwatchButton("prefCenterGuidesColorBtn", cguides.color || "#ef4444");
   const cguidesColorBtn = document.getElementById("prefCenterGuidesColorBtn");
   if (cguidesColorBtn) cguidesColorBtn.style.opacity = cguidesAuto ? "0.45" : "1";
+
+  const sguides = state.symmetryGuidesConfig || DEFAULT_USER_PREFS.symmetryGuidesConfig;
+  const sguidesAuto = Boolean(sguides.autoColor);
+  setChecked("chkPrefSymGuidesAutoColor", sguidesAuto);
+  const sguidesThick = Number(sguides.thickness ?? 1.5) || 1.5;
+  setVal("prefSymGuidesThickness", sguidesThick);
+  setText("prefSymGuidesThicknessVal", `${sguidesThick} px`);
+  setVal("prefSymGuidesOpacity", Math.round((sguides.opacity ?? 0.9) * 100));
+  setText("prefSymGuidesOpacityVal", `${Math.round((sguides.opacity ?? 0.9) * 100)}%`);
+  setVal("prefSymGuidesLineStyle", sguides.lineStyle || "dashed");
+  syncSwatchButton("prefSymGuidesColorBtn", sguides.color || "#030f14");
+  syncSwatchButton("prefSymGuidesDiagColorBtn", sguides.diagColor || "#a855f7");
+  const sgColorBtn = document.getElementById("prefSymGuidesColorBtn");
+  const sgDiagBtn = document.getElementById("prefSymGuidesDiagColorBtn");
+  if (sgColorBtn) sgColorBtn.style.opacity = sguidesAuto ? "0.45" : "1";
+  if (sgDiagBtn) sgDiagBtn.style.opacity = sguidesAuto ? "0.45" : "1";
 
   const ov = state.guidesOverlayConfig || DEFAULT_USER_PREFS.guidesOverlayConfig;
   const ovAuto = ov.autoColor !== false;
@@ -390,6 +410,12 @@ export function initPreferencesModal() {
   bindCheck("chkPrefGridCoordsBadge", (v) => {
     state.gridCoordsConfig = { ...DEFAULT_USER_PREFS.gridCoordsConfig, ...state.gridCoordsConfig, showBadge: v };
   });
+  bindCheck("chkPrefGridCoordsAutoColor", (v) => {
+    state.gridCoordsConfig = { ...DEFAULT_USER_PREFS.gridCoordsConfig, ...state.gridCoordsConfig, autoColor: v };
+    const btn = document.getElementById("prefGridCoordsColorBtn");
+    if (btn) btn.style.opacity = v ? "0.45" : "1";
+    renderGridCoordsOverlay();
+  });
 
   const gcOpInput = /** @type {HTMLInputElement|null} */ (document.getElementById("prefGridCoordsOpacity"));
   gcOpInput?.addEventListener("input", () => {
@@ -404,9 +430,12 @@ export function initPreferencesModal() {
   const gcColorBtn = document.getElementById("prefGridCoordsColorBtn");
   gcColorBtn?.addEventListener("click", (e) => {
     e.stopPropagation();
-    const curHex = state.gridCoordsConfig?.color || "#38bdf8";
+    const curHex = state.gridCoordsConfig?.color || "#030f14";
     openCustomRgbaPopover(gcColorBtn, curHex, (newHex) => {
-      state.gridCoordsConfig = { ...DEFAULT_USER_PREFS.gridCoordsConfig, ...state.gridCoordsConfig, color: newHex };
+      state.gridCoordsConfig = { ...DEFAULT_USER_PREFS.gridCoordsConfig, ...state.gridCoordsConfig, color: newHex, autoColor: false };
+      const autoEl = /** @type {HTMLInputElement|null} */ (document.getElementById("chkPrefGridCoordsAutoColor"));
+      if (autoEl) autoEl.checked = false;
+      gcColorBtn.style.opacity = "1";
       syncSwatchButton("prefGridCoordsColorBtn", newHex);
       saveUserPreferences();
       renderAll();
@@ -537,6 +566,72 @@ export function initPreferencesModal() {
       if (autoEl) autoEl.checked = false;
       cguidesColorBtn.style.opacity = "1";
       syncSwatchButton("prefCenterGuidesColorBtn", newHex);
+      saveUserPreferences();
+      renderAll();
+    });
+  });
+
+  const ensureSymGuides = () => {
+    if (!state.symmetryGuidesConfig) state.symmetryGuidesConfig = { ...DEFAULT_USER_PREFS.symmetryGuidesConfig };
+    return state.symmetryGuidesConfig;
+  };
+  bindCheck("chkPrefSymGuidesAutoColor", (v) => {
+    ensureSymGuides().autoColor = v;
+    const b1 = document.getElementById("prefSymGuidesColorBtn");
+    const b2 = document.getElementById("prefSymGuidesDiagColorBtn");
+    if (b1) b1.style.opacity = v ? "0.45" : "1";
+    if (b2) b2.style.opacity = v ? "0.45" : "1";
+  });
+  const symOpInput = /** @type {HTMLInputElement|null} */ (document.getElementById("prefSymGuidesOpacity"));
+  symOpInput?.addEventListener("input", () => {
+    const val = Math.max(10, Math.min(100, Number(symOpInput.value) || 90));
+    ensureSymGuides().opacity = val / 100;
+    const label = document.getElementById("prefSymGuidesOpacityVal");
+    if (label) label.textContent = `${val}%`;
+    saveUserPreferences();
+    renderAll();
+  });
+  const symThickInput = /** @type {HTMLInputElement|null} */ (document.getElementById("prefSymGuidesThickness"));
+  symThickInput?.addEventListener("input", () => {
+    const val = Math.max(0.5, Math.min(3, Math.round((Number(symThickInput.value) || 1.5) * 2) / 2));
+    ensureSymGuides().thickness = val;
+    const label = document.getElementById("prefSymGuidesThicknessVal");
+    if (label) label.textContent = `${val} px`;
+    saveUserPreferences();
+    renderAll();
+  });
+  const symStyleSelect = /** @type {HTMLSelectElement|null} */ (document.getElementById("prefSymGuidesLineStyle"));
+  symStyleSelect?.addEventListener("change", () => {
+    ensureSymGuides().lineStyle = symStyleSelect.value;
+    saveUserPreferences();
+    renderAll();
+  });
+  const symColorBtn = document.getElementById("prefSymGuidesColorBtn");
+  symColorBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    openCustomRgbaPopover(symColorBtn, state.symmetryGuidesConfig?.color || "#030f14", (newHex) => {
+      const cfg = ensureSymGuides();
+      cfg.color = newHex;
+      cfg.autoColor = false;
+      const autoEl = /** @type {HTMLInputElement|null} */ (document.getElementById("chkPrefSymGuidesAutoColor"));
+      if (autoEl) autoEl.checked = false;
+      symColorBtn.style.opacity = "1";
+      syncSwatchButton("prefSymGuidesColorBtn", newHex);
+      saveUserPreferences();
+      renderAll();
+    });
+  });
+  const symDiagBtn = document.getElementById("prefSymGuidesDiagColorBtn");
+  symDiagBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    openCustomRgbaPopover(symDiagBtn, state.symmetryGuidesConfig?.diagColor || "#a855f7", (newHex) => {
+      const cfg = ensureSymGuides();
+      cfg.diagColor = newHex;
+      cfg.autoColor = false;
+      const autoEl = /** @type {HTMLInputElement|null} */ (document.getElementById("chkPrefSymGuidesAutoColor"));
+      if (autoEl) autoEl.checked = false;
+      symDiagBtn.style.opacity = "1";
+      syncSwatchButton("prefSymGuidesDiagColorBtn", newHex);
       saveUserPreferences();
       renderAll();
     });
