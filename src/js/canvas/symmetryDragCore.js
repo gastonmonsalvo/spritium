@@ -4,7 +4,7 @@
  * y cálculo de desplazamiento sin colisiones con herramientas ni dependencias de DOM.
  */
 
-export const ALT_CENTER_SHAPE_TOOLS = new Set(["rect", "circle", "triangle"]);
+export const ALT_CENTER_SHAPE_TOOLS = new Set(["line", "rect", "circle", "triangle"]);
 
 /**
  * Determina qué ejes y elementos de simetría están visibles/activos.
@@ -149,15 +149,19 @@ export function computeSymmetryAxisUpdate({
   currentAxisX,
   currentAxisY,
 }) {
-  const clamp = (val, maxDim) => Math.max(0.5, Math.min(maxDim - 0.5, val));
+  const clampHalf = (val, maxDim) => Math.max(0.5, Math.min(maxDim - 0.5, val));
+  const clampInt = (val, maxDim) =>
+    maxDim >= 2 ? Math.max(1, Math.min(maxDim - 1, val)) : 0.5;
   const snapCoord = (val, maxDim) => {
     if (snapInteger) {
       const center = maxDim / 2;
-      if (Math.abs(val - center) <= 0.75) return clamp(center, maxDim);
-      return clamp(Math.round(val), maxDim);
+      if (Math.abs(val - center) < 0.5) return clampHalf(center, maxDim);
+      return clampInt(Math.round(val), maxDim);
     }
-    const snapped = centerMode === "pixel" ? Math.floor(val) + 0.5 : Math.round(val);
-    return clamp(snapped, maxDim);
+    if (centerMode === "pixel") {
+      return clampHalf(Math.floor(val) + 0.5, maxDim);
+    }
+    return clampInt(Math.round(val), maxDim);
   };
 
   const nextX =

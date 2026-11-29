@@ -144,7 +144,8 @@ export function shouldDragSymmetryAxis({
  */
 export function findNearestRulerGuide({ rulerGuides, rawX, rawY, gridW, canvasClientWidth }) {
   if (!Array.isArray(rulerGuides) || !rulerGuides.length) return null;
-  const cellPx = Math.max(1, (canvasClientWidth || gridW) / Math.max(1, gridW));
+  if (!(gridW > 0) || !(canvasClientWidth > 0)) return null;
+  const cellPx = Math.max(1, canvasClientWidth / gridW);
   const tol = Math.max(0.35, 8 / cellPx);
 
   let bestIndex = -1;

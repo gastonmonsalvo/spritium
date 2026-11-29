@@ -374,6 +374,9 @@ export function syncLinkedCelsForActiveLayer() {
     for (const l of frame?.layers || []) {
       if (l?.celGroupId === groupId) {
         l.grid = cloneGrid(state.grid);
+        if (activeLayer.tileGrid) {
+          l.tileGrid = cloneGrid(activeLayer.tileGrid);
+        }
         l.outOfBounds = Array.isArray(activeLayer.outOfBounds)
           ? activeLayer.outOfBounds.map((p) => [...p])
           : [];
