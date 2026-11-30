@@ -11,7 +11,7 @@ import {
   getSymmetryPoints,
   forEachSymmetryPoint,
 } from "../core/state.js";
-import { renderAll } from "../canvas/canvas.js";
+import { renderAll, markActiveLayerDirtyPixel, markActiveLayerDirtyFull } from "../canvas/canvas.js";
 import { getBrushShapeOffsets, matchesBrushPattern } from "./customBrushCore.js";
 import {
   getActiveRegion,
@@ -85,6 +85,7 @@ export function plotWithMirror(x, y, colorIndex) {
     if (px < 0 || px >= w || py < 0 || py >= h) return;
     if (isInsideSelection(px, py) && state.grid[py]?.[px] !== undefined) {
       state.grid[py][px] = colorIndex;
+      markActiveLayerDirtyPixel(px, py);
     }
   });
 }
@@ -279,6 +280,7 @@ export function restoreActiveLayerFromSnapshot(baseGrid) {
       dstRow[x] = srcRow[x];
     }
   }
+  markActiveLayerDirtyFull();
 }
 
 /**

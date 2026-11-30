@@ -97,8 +97,23 @@ export function prepareFreeColor(hex, slot = "primary") {
   setStatus({ key: "log.free_ready", params: { hex: normalized } });
 }
 
-/** Asegura que todo color usado en píxeles del lienzo esté visible en la paleta activa / personalizados. */
-export function syncCanvasColorsToPalette() {
+/**
+ * Asegura que todo color usado en píxeles del lienzo esté visible en la paleta activa / personalizados.
+ * Con `fastPath: true`, evita escanear todo el lienzo si no hay colores libres ni filtro de usados activo.
+ * @param {{ fastPath?: boolean }} [options]
+ */
+export function syncCanvasColorsToPalette({ fastPath = false } = {}) {
+  if (fastPath && !state.paletteOnlyUsed) {
+    const map = state.paletteMap || {};
+    if (!map[FREE_BRUSH_IDX] && !map[FREE_SECONDARY_IDX]) {
+      const c1 = state.currentColorIndex;
+      const c2 = state.secondaryColorIndex;
+      const custom = state.customColorIndices || [];
+      const c1Ok = !c1 || c1 < 40 || custom.includes(c1);
+      const c2Ok = !c2 || c2 < 40 || custom.includes(c2);
+      if (c1Ok && c2Ok) return;
+    }
+  }
   const layers = state.layers?.length ? state.layers : [{ grid: state.grid }];
   const res = syncCanvasColorsToPaletteCore({
     layers,

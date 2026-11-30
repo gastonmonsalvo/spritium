@@ -4,6 +4,7 @@
 
 import { setStatus } from "./status.js";
 import { i18n } from "../i18n/I18nService.js";
+import { renderPreview } from "../canvas/canvas.js";
 
 export const LAYOUT_STORAGE_KEY = "spritium_layout_v2";
 const LEGACY_LAYOUT_STORAGE_KEY = "spritium_layout_v1";
@@ -111,6 +112,10 @@ export function dockModuleTo(moduleEl, side, floatBtn, { persist = true, targetE
   moduleEl.style.left = ""; moduleEl.style.top = ""; moduleEl.style.width = ""; moduleEl.style.height = "";
   if (floatBtn) { floatBtn.classList.remove("active"); floatBtn.title = i18n.t("dock.float_title"); }
   syncDockContainersVisibility();
+  if (moduleEl.id === "modulePreview") {
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => renderPreview());
+    else renderPreview();
+  }
   if (persist) saveLayoutState();
 }
 
@@ -171,6 +176,10 @@ export function floatModuleAt(moduleEl, floatBtn, left, top, { persist = true, w
   if (updateAnchor) saveFloatAnchor(moduleEl, clampedLeft, clampedTop);
   if (floatBtn) { floatBtn.classList.add("active"); floatBtn.title = "Re-acoplar o arrastrar a un borde"; }
   syncDockContainersVisibility();
+  if (moduleEl.id === "modulePreview") {
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => renderPreview());
+    else renderPreview();
+  }
   if (persist) saveLayoutState();
 }
 

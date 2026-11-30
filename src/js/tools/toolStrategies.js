@@ -2,8 +2,10 @@
  * toolStrategies.js: Patrón Strategy ({ onDown, onMove, onUp }) para las herramientas del lienzo.
  */
 
-import { state, pushLayerState, cloneGrid, getGridDims, isSymmetryActive, getSymmetryPoints } from "../core/state.js";
-import { renderAll, zoomAtClientPoint } from "../canvas/canvas.js";
+import { state, pushLayerState, cloneGrid, getGridDims, isSymmetryActive, getSymmetryPoints, forEachSymmetryPoint } from "../core/state.js";
+import { renderAll, zoomAtClientPoint, markActiveLayerDirtyPixel, markActiveLayerDirtyRect } from "../canvas/canvas.js";
+import { createPixelPerfectSession, stepPixelPerfectSession } from "./pixelPerfectCore.js";
+import { wrapCoordX, wrapCoordY } from "./selectionOps.js";
 import { getBrushShapeOffsets } from "./customBrushCore.js";
 import {
   applyToolAt,
@@ -54,19 +56,53 @@ import {
 import { createPolygonStrategy, createContourStrategy } from "./polygonStrategies.js";
 
 const strokeStrategy = (() => {
-  let ppBaseGrid = null;
-  let ppPoints = [];
+  let ppSession = null;
   let lastPt = null;
 
-  const appendInterpolated = (tx, ty) => {
-    const last = ppPoints[ppPoints.length - 1];
-    if (last.x === tx && last.y === ty) return false;
-    traceBresenhamPoints(last.x, last.y, tx, ty, (cx, cy) => {
-      if (cx !== last.x || cy !== last.y) {
-        ppPoints.push({ x: cx, y: cy });
+  const paintPpPointSym = (px, py, colorIdx, gw, gh) => {
+    const tiled = state.tiledMode || "none";
+    const tileX = tiled === "x" || tiled === "both";
+    const tileY = tiled === "y" || tiled === "both";
+    const wx = wrapCoordX(px, gw);
+    const wy = wrapCoordY(py, gh);
+    forEachSymmetryPoint(wx, wy, gw, gh, (rawX, rawY) => {
+      const cx = tileX ? wrapCoordX(rawX, gw) : rawX;
+      const cy = tileY ? wrapCoordY(rawY, gh) : rawY;
+      if (cx < 0 || cx >= gw || cy < 0 || cy >= gh) return;
+      if (!isInsideSelection(cx, cy) || state.grid[cy]?.[cx] === undefined) return;
+      const flat = cy * gw + cx;
+      if (!ppSession.savedColors.has(flat)) {
+        ppSession.savedColors.set(flat, state.grid[cy][cx]);
+      }
+      ppSession.paintedCounts.set(flat, (ppSession.paintedCounts.get(flat) || 0) + 1);
+      state.grid[cy][cx] = colorIdx;
+      markActiveLayerDirtyPixel(cx, cy);
+    });
+  };
+
+  const unpaintPpPointSym = (px, py, gw, gh) => {
+    const tiled = state.tiledMode || "none";
+    const tileX = tiled === "x" || tiled === "both";
+    const tileY = tiled === "y" || tiled === "both";
+    const wx = wrapCoordX(px, gw);
+    const wy = wrapCoordY(py, gh);
+    forEachSymmetryPoint(wx, wy, gw, gh, (rawX, rawY) => {
+      const cx = tileX ? wrapCoordX(rawX, gw) : rawX;
+      const cy = tileY ? wrapCoordY(rawY, gh) : rawY;
+      if (cx < 0 || cx >= gw || cy < 0 || cy >= gh) return;
+      if (!isInsideSelection(cx, cy) || state.grid[cy]?.[cx] === undefined) return;
+      const flat = cy * gw + cx;
+      const nextCount = (ppSession.paintedCounts.get(flat) || 0) - 1;
+      if (nextCount <= 0) {
+        ppSession.paintedCounts.delete(flat);
+        if (ppSession.savedColors.has(flat)) {
+          state.grid[cy][cx] = ppSession.savedColors.get(flat);
+          markActiveLayerDirtyPixel(cx, cy);
+        }
+      } else {
+        ppSession.paintedCounts.set(flat, nextCount);
       }
     });
-    return true;
   };
 
   return {
@@ -90,18 +126,18 @@ const strokeStrategy = (() => {
         state.currentTool === "pencil" &&
         button === 0 &&
         isPixelPerfectEnabled() &&
-        (state.brushSize || 1) <= 1
+        (state.brushSize || 1) <= 1 &&
+        !state.activeCustomBrushId
       ) {
-        ppBaseGrid = cloneGrid(state.grid);
-        ppPoints = [{ x, y }];
-        lastPt = null;
-        plotWithMirror(x, y, state.currentColorIndex);
+        const { w: gw, h: gh } = getGridDims();
+        ppSession = createPixelPerfectSession(x, y);
+        lastPt = { x, y };
+        paintPpPointSym(x, y, state.currentColorIndex, gw, gh);
         state.isDirtySinceImport = true;
         renderAll();
         return;
       }
-      ppBaseGrid = null;
-      ppPoints = [];
+      ppSession = null;
       if (state.currentTool === "pencil") {
         const bSize = Math.max(1, Math.min(256, Math.round(Number(state.brushSize) || 1)));
         const bStart = -Math.floor((bSize - 1) / 2);
@@ -115,15 +151,22 @@ const strokeStrategy = (() => {
     onMove({ x, y, button }) {
       if (state.currentTool === "bucket") return;
       if (lastPt && lastPt.x === x && lastPt.y === y) return;
-      if (ppBaseGrid && ppPoints.length > 0 && button === 0) {
-        if (!appendInterpolated(x, y)) return;
-        const cleanPts = filterPixelPerfectPoints(ppPoints);
-        restoreActiveLayerFromSnapshot(ppBaseGrid);
-        for (const pt of cleanPts) {
-          plotWithMirror(pt.x, pt.y, state.currentColorIndex);
+      if (ppSession && button === 0) {
+        const { w: gw, h: gh } = getGridDims();
+        const col = state.currentColorIndex;
+        let changed = false;
+        traceBresenhamPoints(lastPt.x, lastPt.y, x, y, (cx, cy) => {
+          const step = stepPixelPerfectSession(ppSession, cx, cy);
+          if (step.skipped) return;
+          if (step.removed) unpaintPpPointSym(step.removed.x, step.removed.y, gw, gh);
+          if (step.added) paintPpPointSym(step.added.x, step.added.y, col, gw, gh);
+          changed = true;
+        });
+        lastPt = { x, y };
+        if (changed) {
+          state.isDirtySinceImport = true;
+          renderAll();
         }
-        state.isDirtySinceImport = true;
-        renderAll();
         return;
       }
       if (lastPt && (lastPt.x !== x || lastPt.y !== y)) {
@@ -139,8 +182,7 @@ const strokeStrategy = (() => {
       applyToolAt(x, y, button === 2);
     },
     onUp() {
-      ppBaseGrid = null;
-      ppPoints = [];
+      ppSession = null;
       lastPt = null;
       state.patternAnchor = null;
     },
@@ -163,6 +205,7 @@ const shadingStrategy = (() => {
     const nextIdx = findShadedColorIndex(curIdx, state.paletteMap, dir);
     if (nextIdx !== curIdx) {
       state.grid[py][px] = nextIdx;
+      markActiveLayerDirtyPixel(px, py);
       return true;
     }
     return false;
@@ -525,8 +568,11 @@ const filterBrushStrategy = (() => {
   let lastPt = null;
   const applyAt = (x, y) => {
     const { w: gw, h: gh } = getGridDims();
+    const bSize = Math.max(2, Math.min(256, Math.round(Number(state.brushSize) || 2)));
+    const half = Math.ceil(bSize / 2) + 1;
     const pts = isSymmetryActive() ? getSymmetryPoints(x, y, gw, gh) : [[x, y]];
     for (const [sx, sy] of pts) {
+      markActiveLayerDirtyRect(sx - half, sy - half, sx + half, sy + half);
       if (state.currentTool === "jumble") {
         applyJumbleAt(sx, sy, state.brushSize);
       } else if (state.currentTool === "noise") {

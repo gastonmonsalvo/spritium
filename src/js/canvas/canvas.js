@@ -2,6 +2,13 @@
  * canvas.js: Rendering con escala adaptativa (64 o 32).
  */
 import { CANVAS_PX, state, getGridDims, notify } from "../core/state.js";
+import {
+  createDirtyTracker,
+  markDirtyPixel,
+  markDirtyRect,
+  markDirtyFull,
+  consumeDirtyRect,
+} from "./dirtyRectCore.js";
 import { renderRulers } from "./rulers.js";
 import { renderGridCoordsOverlay } from "./gridCoordsOverlay.js";
 import { renderDistanceMeasureOverlay } from "./distanceMeasureOverlay.js";
@@ -23,6 +30,7 @@ import {
 export { registerCanvasOverlay, drawSnapGuides };
 
 let ctx = null;
+let overlayCtx = null;
 let tiledFrameBuffer = null;
 let onionFrameBuffer = null;
 
@@ -128,21 +136,26 @@ let composedLayersCtx = null;
 let composedMeta = null;
 let cachedCanvasRect = null;
 let cachedCanvasRectEl = null;
+let cachedCanvasRectAt = 0;
+const CANVAS_RECT_TTL_MS = 120;
 
 const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([0x01020304]).buffer)[0] === 0x04;
 
 /** Invalida la caché del rectángulo de pantalla del lienzo (zoom/resize/scroll). */
 export function invalidateCanvasRectCache() {
   cachedCanvasRect = null;
+  cachedCanvasRectAt = 0;
 }
 
 function getCachedCanvasRect(canvasElement) {
   if (!canvasElement) return null;
-  if (cachedCanvasRect && cachedCanvasRectEl === canvasElement) {
+  const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+  if (cachedCanvasRect && cachedCanvasRectEl === canvasElement && now - cachedCanvasRectAt < CANVAS_RECT_TTL_MS) {
     return cachedCanvasRect;
   }
   cachedCanvasRectEl = canvasElement;
   cachedCanvasRect = canvasElement.getBoundingClientRect();
+  cachedCanvasRectAt = now;
   return cachedCanvasRect;
 }
 
@@ -186,6 +199,173 @@ function buildPaletteRgbaLut() {
   return lut;
 }
 
+let cachedPaletteLut = null;
+let cachedPaletteSig = "";
+let paletteVersion = 1;
+let layerRenderCache = new WeakMap();
+const activeLayerDirtyTracker = createDirtyTracker();
+let hasExplicitDirtyReport = false;
+let dirtyTargetGridRef = null;
+
+function syncDirtyTrackerGridTarget() {
+  const g = state.layers?.[state.activeLayerIndex]?.grid || state.grid;
+  if (dirtyTargetGridRef && dirtyTargetGridRef !== g) {
+    const prevEntry = layerRenderCache.get(dirtyTargetGridRef);
+    if (prevEntry) prevEntry.dirtyFull = true;
+    consumeDirtyRect(activeLayerDirtyTracker, 0, 0);
+  }
+  dirtyTargetGridRef = g;
+}
+
+/**
+ * Marca un píxel `(x, y)` de la capa activa como sucio para rasterización incremental.
+ * @param {number} x
+ * @param {number} y
+ */
+export function markActiveLayerDirtyPixel(x, y) {
+  syncDirtyTrackerGridTarget();
+  hasExplicitDirtyReport = true;
+  markDirtyPixel(activeLayerDirtyTracker, x, y);
+}
+
+/**
+ * Marca un rectángulo `[x0..x1] × [y0..y1]` de la capa activa como sucio.
+ * @param {number} x0
+ * @param {number} y0
+ * @param {number} x1
+ * @param {number} y1
+ */
+export function markActiveLayerDirtyRect(x0, y0, x1, y1) {
+  syncDirtyTrackerGridTarget();
+  hasExplicitDirtyReport = true;
+  markDirtyRect(activeLayerDirtyTracker, x0, y0, x1, y1);
+}
+
+/**
+ * Marca toda la capa activa como sucia para el próximo renderizado.
+ */
+export function markActiveLayerDirtyFull() {
+  syncDirtyTrackerGridTarget();
+  hasExplicitDirtyReport = true;
+  markDirtyFull(activeLayerDirtyTracker);
+}
+
+/**
+ * Invalida la caché offscreen de todas las capas (cambio de paleta, undo/redo o carga de proyecto).
+ */
+export function invalidateAllLayerCaches() {
+  layerRenderCache = new WeakMap();
+  hasExplicitDirtyReport = false;
+  dirtyTargetGridRef = null;
+  markDirtyFull(activeLayerDirtyTracker);
+}
+
+function getCachedPaletteRgbaLut() {
+  const map = state.paletteMap || {};
+  const keys = Object.keys(map);
+  let sig = String(keys.length);
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    const v = map[k];
+    if (v) sig += `|${k}:${v}`;
+  }
+  if (cachedPaletteLut && sig === cachedPaletteSig) {
+    return { lut: cachedPaletteLut, version: paletteVersion };
+  }
+  cachedPaletteSig = sig;
+  paletteVersion++;
+  cachedPaletteLut = buildPaletteRgbaLut();
+  return { lut: cachedPaletteLut, version: paletteVersion };
+}
+
+function rasterizeGridIntoCacheEntry(entry, grid, w, h, rgbaLut, rect) {
+  const { ctx: bCtx, imageData, u32 } = entry;
+  const lutLen = rgbaLut.length;
+  if (!rect || rect.full) {
+    u32.fill(0);
+    for (let y = 0; y < h; y++) {
+      const row = grid[y];
+      if (!row) continue;
+      const rowOffset = y * w;
+      for (let x = 0; x < w; x++) {
+        const colorIdx = row[x];
+        if (colorIdx > 0 && colorIdx < lutLen) {
+          u32[rowOffset + x] = rgbaLut[colorIdx];
+        }
+      }
+    }
+    bCtx.putImageData(imageData, 0, 0);
+    return;
+  }
+
+  const x0 = rect.x;
+  const y0 = rect.y;
+  const x1 = x0 + rect.w;
+  const y1 = y0 + rect.h;
+  for (let y = y0; y < y1; y++) {
+    const row = grid[y];
+    const rowOffset = y * w;
+    if (!row) {
+      u32.fill(0, rowOffset + x0, rowOffset + x1);
+      continue;
+    }
+    for (let x = x0; x < x1; x++) {
+      const colorIdx = row[x];
+      u32[rowOffset + x] = colorIdx > 0 && colorIdx < lutLen ? rgbaLut[colorIdx] : 0;
+    }
+  }
+  bCtx.putImageData(imageData, 0, 0, x0, y0, rect.w, rect.h);
+}
+
+function rasterizeCachedLayer(grid, w, h, rgbaLut, palVer, isActiveLayer, activeDirtyRect) {
+  let entry = layerRenderCache.get(grid);
+  let needsFull = false;
+  if (!entry) {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const cCtx = c.getContext("2d");
+    const img = cCtx.createImageData(w, h);
+    entry = {
+      canvas: c,
+      ctx: cCtx,
+      imageData: img,
+      u32: new Uint32Array(img.data.buffer),
+      w,
+      h,
+      paletteVersion: -1,
+    };
+    layerRenderCache.set(grid, entry);
+    needsFull = true;
+  } else if (entry.w !== w || entry.h !== h) {
+    entry.canvas.width = w;
+    entry.canvas.height = h;
+    entry.imageData = entry.ctx.createImageData(w, h);
+    entry.u32 = new Uint32Array(entry.imageData.data.buffer);
+    entry.w = w;
+    entry.h = h;
+    needsFull = true;
+  } else if (entry.paletteVersion !== palVer || entry.dirtyFull) {
+    needsFull = true;
+  }
+
+  if (needsFull) {
+    rasterizeGridIntoCacheEntry(entry, grid, w, h, rgbaLut, null);
+    entry.paletteVersion = palVer;
+    entry.dirtyFull = false;
+    return entry.canvas;
+  }
+
+  if (isActiveLayer) {
+    if (!hasExplicitDirtyReport || dirtyTargetGridRef !== grid || activeDirtyRect?.full) {
+      rasterizeGridIntoCacheEntry(entry, grid, w, h, rgbaLut, null);
+    } else if (activeDirtyRect) {
+      rasterizeGridIntoCacheEntry(entry, grid, w, h, rgbaLut, activeDirtyRect);
+    }
+  }
+  return entry.canvas;
+}
+
 function rasterizeLayerGridToBuffer(grid, w, h, rgbaLut) {
   const { canvas, ctx: bCtx, imageData, u32 } = ensureLayerBuffer(w, h);
   u32.fill(0);
@@ -210,10 +390,34 @@ function rasterizeLayerGridToBuffer(grid, w, h, rgbaLut) {
  * Inicializa el contexto 2D del lienzo principal y realiza el primer renderizado.
  * @param {HTMLCanvasElement} canvasElement
  */
+function syncOverlayCanvasSize(totalW, totalH) {
+  if (!overlayCtx) return;
+  const ov = overlayCtx.canvas;
+  if (ov.width !== totalW || ov.height !== totalH) {
+    ov.width = totalW;
+    ov.height = totalH;
+  }
+  const paintEl = ctx?.canvas;
+  if (paintEl?.style?.width && ov.style.width !== paintEl.style.width) {
+    ov.style.width = paintEl.style.width;
+  }
+  if (paintEl?.style?.height && ov.style.height !== paintEl.style.height) {
+    ov.style.height = paintEl.style.height;
+  }
+}
+
+/**
+ * Inicializa el contexto 2D del lienzo principal y del overlay y realiza el primer renderizado.
+ * @param {HTMLCanvasElement} canvasElement
+ */
 export function initCanvas(canvasElement) {
-  ctx = canvasElement.getContext("2d", { willReadFrequently: true });
+  ctx = canvasElement.getContext("2d", { alpha: true });
+  const ovEl = typeof document !== "undefined" ? document.getElementById("overlayCanvas") : null;
+  overlayCtx = ovEl && typeof ovEl.getContext === "function" ? ovEl.getContext("2d", { alpha: true }) : null;
   renderAll();
 }
+
+let lastCheckerSizeKey = "";
 
 function syncCheckerboardToGrid(screenPixelSize) {
   const canvasEl = ctx?.canvas;
@@ -237,7 +441,10 @@ function syncCheckerboardToGrid(screenPixelSize) {
 
   const patternW = Math.max(4, tilePxX * 2);
   const patternH = Math.max(4, tilePxY * 2);
-  canvasEl.style.backgroundSize = `${patternW}px ${patternH}px`;
+  const sizeKey = `${patternW}px ${patternH}px`;
+  if (sizeKey === lastCheckerSizeKey) return;
+  lastCheckerSizeKey = sizeKey;
+  canvasEl.style.backgroundSize = sizeKey;
   canvasEl.style.backgroundPosition = "0 0";
 }
 
@@ -262,8 +469,11 @@ export function renderAll() {
 
   ctx.clearRect(0, 0, totalW, totalH);
 
-  const rgbaLut = buildPaletteRgbaLut();
-  const drawLayersStack = (targetCtx, layersStack, baseAlpha = 1) => {
+  const { lut: rgbaLut, version: palVer } = getCachedPaletteRgbaLut();
+  const activeDirtyRect = hasExplicitDirtyReport ? consumeDirtyRect(activeLayerDirtyTracker, w, h) : null;
+  const activeGridRef = state.layers?.[state.activeLayerIndex]?.grid || state.grid;
+
+  const drawLayersStack = (targetCtx, layersStack, baseAlpha = 1, isMainStack = false) => {
     const folderById = new Map();
     for (const l of layersStack) {
       if (l?.type === "folder" && l.id) folderById.set(l.id, l);
@@ -280,7 +490,9 @@ export function renderAll() {
       }
       const layerAlpha = baseAlpha * (layer.opacity ?? 1) * folderAlpha;
       if (layerAlpha <= 0) continue;
-      const buf = rasterizeLayerGridToBuffer(layer.grid, w, h, rgbaLut);
+      const buf = isMainStack
+        ? rasterizeCachedLayer(layer.grid, w, h, rgbaLut, palVer, layer.grid === activeGridRef, activeDirtyRect)
+        : rasterizeLayerGridToBuffer(layer.grid, w, h, rgbaLut);
       targetCtx.save();
       targetCtx.imageSmoothingEnabled = false;
       targetCtx.globalAlpha = layerAlpha;
@@ -309,7 +521,7 @@ export function renderAll() {
 
   if (!isTiled) {
     drawOnionSkinOverlays(composedLayersCtx, drawLayersStack, baseW, baseH);
-    drawLayersStack(composedLayersCtx, layersToDraw, 1);
+    drawLayersStack(composedLayersCtx, layersToDraw, 1, true);
   } else {
     if (!tiledFrameBuffer) {
       tiledFrameBuffer = document.createElement("canvas");
@@ -321,7 +533,7 @@ export function renderAll() {
     const bCtx = tiledFrameBuffer.getContext("2d");
     bCtx.clearRect(0, 0, baseW, baseH);
     drawOnionSkinOverlays(bCtx, drawLayersStack, baseW, baseH);
-    drawLayersStack(bCtx, layersToDraw, 1);
+    drawLayersStack(bCtx, layersToDraw, 1, true);
 
     for (let ty = 0; ty < tilesY; ty++) {
       for (let tx = 0; tx < tilesX; tx++) {
@@ -332,6 +544,8 @@ export function renderAll() {
       }
     }
   }
+  hasExplicitDirtyReport = false;
+  dirtyTargetGridRef = null;
   composedMeta = { w, h, cellSize, baseW, baseH, tilesX, tilesY, centerTx, centerTy, totalW, totalH, isTiled };
   ctx.drawImage(composedLayersCanvas, 0, 0);
 
@@ -345,15 +559,21 @@ export function renderAll() {
   const tileOriginY = centerTy * baseH;
 
   drawAdaptivePixelGrid(ctx, layersToDraw, w, h, cellSize, tilesX, tilesY, totalW, totalH, zoom);
-  drawCanvasCenterGuides(ctx, tileOriginX, tileOriginY, baseW, baseH, w, h, zoom);
-  drawRulerGuides(ctx, tileOriginX, tileOriginY, baseW, baseH, w, h, zoom);
 
-  runCanvasOverlays(ctx, cellSize, tileOriginX, tileOriginY, baseW, baseH, zoom);
-  drawSymmetryAxes(ctx, tileOriginX, tileOriginY, baseW, baseH, zoom);
-  if (isTiled) {
-    drawTiledCenterBorder(ctx, isTiled, tileOriginX, tileOriginY, baseW, baseH, zoom);
+  const ovCtx = overlayCtx || ctx;
+  if (overlayCtx) {
+    syncOverlayCanvasSize(totalW, totalH);
+    overlayCtx.clearRect(0, 0, totalW, totalH);
   }
-  drawSelectionAndGizmosOverlay(ctx, cellSize, tileOriginX, tileOriginY, baseW, baseH, zoom, renderAll);
+  drawCanvasCenterGuides(ovCtx, tileOriginX, tileOriginY, baseW, baseH, w, h, zoom);
+  drawRulerGuides(ovCtx, tileOriginX, tileOriginY, baseW, baseH, w, h, zoom);
+
+  runCanvasOverlays(ovCtx, cellSize, tileOriginX, tileOriginY, baseW, baseH, zoom);
+  drawSymmetryAxes(ovCtx, tileOriginX, tileOriginY, baseW, baseH, zoom);
+  if (isTiled) {
+    drawTiledCenterBorder(ovCtx, isTiled, tileOriginX, tileOriginY, baseW, baseH, zoom);
+  }
+  drawSelectionAndGizmosOverlay(ovCtx, cellSize, tileOriginX, tileOriginY, baseW, baseH, zoom, renderOverlaysOnly);
 
   // 5. Miniatura en vivo, reglas y coordenadas de cuadrícula
   syncPreviewPlayButton();
@@ -365,8 +585,8 @@ export function renderAll() {
 }
 
 /**
- * Redibuja únicamente la capa compuesta cacheada y los overlays/cursores sin re-rasterizar
- * los píxeles de cada capa (ideal para hover del cursor a 60 Hz).
+ * Redibuja únicamente `#overlayCanvas` (o el fallback sobre `#paintCanvas`) con guías, selección y cursor
+ * sin re-rasterizar ni re-blittear las capas del sprite (ideal para hover a 60 Hz y Marching Ants).
  */
 export function renderOverlaysOnly() {
   if (!ctx) return;
@@ -381,26 +601,32 @@ export function renderOverlaysOnly() {
     renderAll();
     return;
   }
-  if (ctx.canvas.width !== totalW || ctx.canvas.height !== totalH) {
-    ctx.canvas.width = totalW;
-    ctx.canvas.height = totalH;
-  }
 
-  ctx.clearRect(0, 0, totalW, totalH);
-  ctx.drawImage(composedLayersCanvas, 0, 0);
+  const ovCtx = overlayCtx || ctx;
+  if (overlayCtx) {
+    syncOverlayCanvasSize(totalW, totalH);
+    overlayCtx.clearRect(0, 0, totalW, totalH);
+  } else {
+    if (ctx.canvas.width !== totalW || ctx.canvas.height !== totalH) {
+      ctx.canvas.width = totalW;
+      ctx.canvas.height = totalH;
+    }
+    ctx.clearRect(0, 0, totalW, totalH);
+    ctx.drawImage(composedLayersCanvas, 0, 0);
+  }
 
   const zoom = state.zoom || 1;
   const tileOriginX = centerTx * baseW;
   const tileOriginY = centerTy * baseH;
 
-  drawCanvasCenterGuides(ctx, tileOriginX, tileOriginY, baseW, baseH, w, h, zoom);
-  drawRulerGuides(ctx, tileOriginX, tileOriginY, baseW, baseH, w, h, zoom);
-  runCanvasOverlays(ctx, cellSize, tileOriginX, tileOriginY, baseW, baseH, zoom);
-  drawSymmetryAxes(ctx, tileOriginX, tileOriginY, baseW, baseH, zoom);
+  drawCanvasCenterGuides(ovCtx, tileOriginX, tileOriginY, baseW, baseH, w, h, zoom);
+  drawRulerGuides(ovCtx, tileOriginX, tileOriginY, baseW, baseH, w, h, zoom);
+  runCanvasOverlays(ovCtx, cellSize, tileOriginX, tileOriginY, baseW, baseH, zoom);
+  drawSymmetryAxes(ovCtx, tileOriginX, tileOriginY, baseW, baseH, zoom);
   if (isTiled) {
-    drawTiledCenterBorder(ctx, isTiled, tileOriginX, tileOriginY, baseW, baseH, zoom);
+    drawTiledCenterBorder(ovCtx, isTiled, tileOriginX, tileOriginY, baseW, baseH, zoom);
   }
-  drawSelectionAndGizmosOverlay(ctx, cellSize, tileOriginX, tileOriginY, baseW, baseH, zoom, renderAll);
+  drawSelectionAndGizmosOverlay(ovCtx, cellSize, tileOriginX, tileOriginY, baseW, baseH, zoom, renderOverlaysOnly);
   renderRulers();
   renderGridCoordsOverlay();
   renderDistanceMeasureOverlay();
@@ -548,6 +774,15 @@ export function applyZoom(newZoom) {
 
   canvas.style.width = `${scaledW}px`;
   canvas.style.height = `${scaledH}px`;
+  const ovCanvas = document.getElementById("overlayCanvas");
+  if (ovCanvas) {
+    if (ovCanvas.width !== internalW || ovCanvas.height !== internalH) {
+      ovCanvas.width = internalW;
+      ovCanvas.height = internalH;
+    }
+    ovCanvas.style.width = `${scaledW}px`;
+    ovCanvas.style.height = `${scaledH}px`;
+  }
   invalidateCanvasRectCache();
 
   if (container) {
@@ -686,14 +921,52 @@ export function renderPreview() {
     state.layers && state.layers.length > 0
       ? state.layers
       : [{ visible: true, grid: state.grid }];
+  let showingOtherFrame = false;
   if (previewAnimPlaying && !state.isPlaying && (state.frames?.length || 0) > 1) {
     const idx = previewAnimIndex % state.frames.length;
     if (idx !== state.activeFrameIndex && state.frames[idx]?.layers?.length) {
       layersToDraw = state.frames[idx].layers;
+      showingOtherFrame = true;
     }
   }
 
-  const previewRgbaLut = buildPaletteRgbaLut();
+  if (
+    !showingOtherFrame &&
+    composedLayersCanvas &&
+    composedMeta &&
+    composedMeta.w === w &&
+    composedMeta.h === h &&
+    composedMeta.tilesX === tilesX &&
+    composedMeta.tilesY === tilesY
+  ) {
+    pCtx.save();
+    pCtx.imageSmoothingEnabled = false;
+    if (tilesX === 1 && tilesY === 1) {
+      pCtx.drawImage(composedLayersCanvas, 0, 0, composedMeta.baseW, composedMeta.baseH, 0, 0, w, h);
+    } else {
+      const srcX = composedMeta.centerTx * composedMeta.baseW;
+      const srcY = composedMeta.centerTy * composedMeta.baseH;
+      if (!previewTileBuffer) previewTileBuffer = document.createElement("canvas");
+      if (previewTileBuffer.width !== w || previewTileBuffer.height !== h) {
+        previewTileBuffer.width = w;
+        previewTileBuffer.height = h;
+      }
+      const bCtx = previewTileBuffer.getContext("2d");
+      bCtx.clearRect(0, 0, w, h);
+      bCtx.imageSmoothingEnabled = false;
+      bCtx.drawImage(composedLayersCanvas, srcX, srcY, composedMeta.baseW, composedMeta.baseH, 0, 0, w, h);
+      for (let ty = 0; ty < tilesY; ty++) {
+        for (let tx = 0; tx < tilesX; tx++) {
+          pCtx.globalAlpha = tx === 1 && ty === 1 ? 1 : 0.85;
+          pCtx.drawImage(previewTileBuffer, tx * w, ty * h);
+        }
+      }
+    }
+    pCtx.restore();
+    return;
+  }
+
+  const { lut: previewRgbaLut } = getCachedPaletteRgbaLut();
   const drawSingleTile = (targetCtx) => {
     for (const layer of layersToDraw) {
       if (!layer.visible || !layer.grid) continue;

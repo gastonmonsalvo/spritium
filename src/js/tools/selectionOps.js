@@ -188,6 +188,11 @@ export function clearSelection() {
       }
     }
   }
+  const activeLayer = state.layers?.[state.activeLayerIndex];
+  if (Array.isArray(activeLayer?.outOfBounds) && activeLayer.outOfBounds.length > 0) {
+    activeLayer.outOfBounds = activeLayer.outOfBounds.filter(([ox, oy]) => !isInsideSelection(ox, oy));
+  }
+  state.floatingSelection = null;
   state.isDirtySinceImport = true;
   return true;
 }

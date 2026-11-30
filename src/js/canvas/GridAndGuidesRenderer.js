@@ -8,18 +8,20 @@ import { state, getGridDims, isSymmetryActive, getSymmetryPivot } from "../core/
 import { parseColorToRgb } from "../core/color.js";
 import { getVisibleSymmetryAxesFlags } from "./symmetryDragCore.js";
 
+let lastEstimatedLum = null;
+let lastLumKey = "";
+let lastLumTime = 0;
+let lastGridOverlayStyleKey = "";
+
 /**
  * Estima la luminancia media del lienzo muestreando hasta 1024 puntos para ajustar el contraste de la grilla.
+ * Cachea la estimación hasta 250 ms durante trazos continuos si no cambió la estructura o tema.
  * @param {Array<any>} layersStack
  * @param {number} w
  * @param {number} h
  * @returns {number}
  */
 export function estimateCanvasLuminance(layersStack, w, h) {
-  let lumSum = 0;
-  let count = 0;
-  const step = Math.max(1, Math.floor(Math.max(w, h) / 32));
-  const lumCache = new Map();
   const isLightTheme =
     Boolean(state.isLightTheme) ||
     (typeof document !== "undefined" && document.body?.classList.contains("theme-light"));
@@ -29,6 +31,17 @@ export function estimateCanvasLuminance(layersStack, w, h) {
       : isLightTheme
         ? 0.85
         : 0.15;
+
+  const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+  const lumKey = `${w}x${h}:${layersStack.length}:${state.activeLayerIndex}:${isLightTheme ? 1 : 0}:${transparentLum}:${state.currentHistoryActionId}`;
+  if (lastEstimatedLum !== null && lumKey === lastLumKey && now - lastLumTime < 250) {
+    return lastEstimatedLum;
+  }
+
+  let lumSum = 0;
+  let count = 0;
+  const step = Math.max(1, Math.floor(Math.max(w, h) / 32));
+  const lumCache = new Map();
 
   for (let y = 0; y < h; y += step) {
     for (let x = 0; x < w; x += step) {
@@ -57,7 +70,11 @@ export function estimateCanvasLuminance(layersStack, w, h) {
       count++;
     }
   }
-  return count > 0 ? lumSum / count : transparentLum;
+  const result = count > 0 ? lumSum / count : transparentLum;
+  lastEstimatedLum = result;
+  lastLumKey = lumKey;
+  lastLumTime = now;
+  return result;
 }
 
 /**
@@ -78,7 +95,10 @@ export function drawAdaptivePixelGrid(ctx, layersToDraw, w, h, cellSize, tilesX,
   const cg = state.customGrid;
   const hasCustomGrid = Boolean(cg?.enabled && (cg.w || 0) >= 2 && (cg.h || 0) >= 2);
   if (state.showGrid === false && !hasCustomGrid) {
-    if (overlay) overlay.style.display = "none";
+    if (overlay && lastGridOverlayStyleKey !== "none") {
+      lastGridOverlayStyleKey = "none";
+      overlay.style.display = "none";
+    }
     return;
   }
 
@@ -139,10 +159,12 @@ export function drawAdaptivePixelGrid(ctx, layersToDraw, w, h, cellSize, tilesX,
 
   if (overlay) {
     if (layers.length === 0 && !hasCustomGrid) {
-      overlay.style.display = "none";
+      if (lastGridOverlayStyleKey !== "none") {
+        lastGridOverlayStyleKey = "none";
+        overlay.style.display = "none";
+      }
       return;
     }
-    overlay.style.display = "block";
     const scaledW = Math.round(totalW * zoom);
     const scaledH = Math.round(totalH * zoom);
     const cellCssX = scaledW / (w * tilesX);
@@ -171,8 +193,14 @@ export function drawAdaptivePixelGrid(ctx, layersToDraw, w, h, cellSize, tilesX,
       );
       bgSizes.push(`${stepW}px ${stepH}px`, `${stepW}px ${stepH}px`);
     }
-    overlay.style.backgroundImage = bgImages.join(", ");
-    overlay.style.backgroundSize = bgSizes.join(", ");
+    const bgImgStr = bgImages.join(", ");
+    const bgSizeStr = bgSizes.join(", ");
+    const styleKey = `${bgImgStr}|${bgSizeStr}`;
+    if (styleKey === lastGridOverlayStyleKey) return;
+    lastGridOverlayStyleKey = styleKey;
+    overlay.style.display = "block";
+    overlay.style.backgroundImage = bgImgStr;
+    overlay.style.backgroundSize = bgSizeStr;
     overlay.style.backgroundPosition = "0 0";
     return;
   }

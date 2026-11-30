@@ -55,7 +55,7 @@ const footprintPathCache = new WeakMap();
 
 function strokeCellsFootprint(ctx, cx, cy, offsets, cellSize, strokeColor, fillColor, outerShadow, lineW, dashed = false, perCellAlpha = 0) {
   const scale = ctx.getTransform().a || 1;
-  if (typeof Path2D !== "undefined" && perCellAlpha <= 0 && offsets.length > 1) {
+  if (typeof Path2D !== "undefined" && perCellAlpha <= 0 && offsets.length > 1 && Number.isInteger(cellSize)) {
     let cached = footprintPathCache.get(offsets);
     if (!cached || cached.cellSize !== cellSize) {
       const cellSet = new Set();
@@ -164,62 +164,192 @@ function isPixelInActiveSelection(px, py) {
   return sel.mask ? sel.mask[(py - sel.y) * sel.w + (px - sel.x)] === 1 : true;
 }
 
-function createColorMatcher(targetVal, tolerance) {
-  const targetRgb = tolerance > 0 && targetVal !== 0 ? parseColorToRgb(state.paletteMap?.[targetVal]) : null;
-  const tolSq = (tolerance * 2.2) ** 2;
-  return (idx) => {
-    if (idx === targetVal) return true;
-    if (tolerance <= 0 || idx === 0 || targetVal === 0 || !targetRgb) return false;
-    const rgb = parseColorToRgb(state.paletteMap?.[idx]);
-    if (!rgb) return false;
-    const dr = rgb[0] - targetRgb[0], dg = rgb[1] - targetRgb[1], db = rgb[2] - targetRgb[2];
-    return dr * dr + dg * dg + db * db <= tolSq;
-  };
-}
-
-function collectGlobalMatches(grid, w, h, matches, respectSelection) {
-  const coords = [], cellsSet = new Set();
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const idx = grid[y]?.[x];
-      if (idx !== undefined && matches(idx) && (!respectSelection || isPixelInActiveSelection(x, y))) {
-        coords.push([x, y]);
-        cellsSet.add(y * w + x);
+function buildRegionMatchLut(targetVal, tolerance) {
+  let maxIdx = targetVal;
+  const palEntries = Object.entries(state.paletteMap || {});
+  for (let i = 0; i < palEntries.length; i++) {
+    const idx = Number(palEntries[i][0]);
+    if (idx > maxIdx && Number.isFinite(idx)) maxIdx = idx;
+  }
+  const lut = new Uint8Array(maxIdx + 1);
+  lut[targetVal] = 1;
+  if (tolerance > 0 && targetVal !== 0) {
+    const targetRgb = parseColorToRgb(state.paletteMap?.[targetVal]);
+    if (targetRgb) {
+      const tolSq = (tolerance * 2.2) ** 2;
+      for (let i = 0; i < palEntries.length; i++) {
+        const idx = Number(palEntries[i][0]);
+        if (idx <= 0 || idx === targetVal) continue;
+        const rgb = parseColorToRgb(palEntries[i][1]);
+        if (!rgb) continue;
+        const dr = rgb[0] - targetRgb[0], dg = rgb[1] - targetRgb[1], db = rgb[2] - targetRgb[2];
+        if (dr * dr + dg * dg + db * db <= tolSq) lut[idx] = 1;
       }
     }
   }
-  return { coords, cellsSet };
+  return { lut, len: lut.length };
 }
 
-function collectBfsMatches(grid, lx, ly, w, h, matches, respectSelection) {
-  const coords = [], cellsSet = new Set();
-  const visited = new Uint8Array(w * h);
+function collectGlobalMatches(grid, w, h, matchLut, lutLen, respectSelection) {
+  const mask = new Uint8Array(w * h);
+  let minX = w, minY = h, maxX = -1, maxY = -1;
+  for (let y = 0; y < h; y++) {
+    const row = grid[y];
+    if (!row) continue;
+    const rowOff = y * w;
+    for (let x = 0; x < w; x++) {
+      const idx = row[x];
+      if (idx !== undefined && idx < lutLen && matchLut[idx] && (!respectSelection || isPixelInActiveSelection(x, y))) {
+        mask[rowOff + x] = 1;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  return maxX >= minX ? { mask, minX, minY, maxX, maxY, w, h } : null;
+}
+
+function collectBfsMatches(grid, lx, ly, w, h, matchLut, lutLen, respectSelection) {
+  const mask = new Uint8Array(w * h);
   const qx = new Int32Array(w * h), qy = new Int32Array(w * h);
   const tiledX = state.tiledMode === "x" || state.tiledMode === "both";
   const tiledY = state.tiledMode === "y" || state.tiledMode === "both";
   let head = 0, tail = 0;
+  let minX = lx, maxX = lx, minY = ly, maxY = ly;
   qx[tail] = lx; qy[tail] = ly; tail++;
-  visited[ly * w + lx] = 1;
+  mask[ly * w + lx] = 1;
+
   while (head < tail) {
     const x = qx[head], y = qy[head]; head++;
-    coords.push([x, y]); cellsSet.add(y * w + x);
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      let nx = x + dx, ny = y + dy;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+
+    for (let dir = 0; dir < 4; dir++) {
+      let nx = dir === 0 ? x + 1 : dir === 1 ? x - 1 : x;
+      let ny = dir === 2 ? y + 1 : dir === 3 ? y - 1 : y;
       if (tiledX) nx = ((nx % w) + w) % w;
       if (tiledY) ny = ((ny % h) + h) % h;
       if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
       const flat = ny * w + nx;
-      if (visited[flat]) continue;
+      if (mask[flat]) continue;
       const nIdx = grid[ny]?.[nx];
-      if (nIdx === undefined || !matches(nIdx)) continue;
+      if (nIdx === undefined || nIdx >= lutLen || !matchLut[nIdx]) continue;
       if (respectSelection && !isPixelInActiveSelection(nx, ny)) continue;
-      visited[flat] = 1; qx[tail] = nx; qy[tail] = ny; tail++;
+      mask[flat] = 1; qx[tail] = nx; qy[tail] = ny; tail++;
     }
   }
-  return { coords, cellsSet };
+  return { mask, minX, minY, maxX, maxY, w, h };
 }
 
-function getFloodFillPreviewOffsets(lx, ly, w, h, { respectSelection = true, ignoreTransparent = false, tolerance = 0, contiguous = true, skipCache = false } = {}) {
+const regionMaskPathCache = new WeakMap();
+
+function drawRegionMaskOverlay(ctx, tileBaseX, tileBaseY, region, cellSize, strokeColor, fillColor, outerShadow, lineW) {
+  const { mask, minX, minY, maxX, maxY, w } = region;
+  const scale = ctx.getTransform().a || 1;
+  ctx.save();
+  ctx.translate(Math.floor(tileBaseX * cellSize), Math.floor(tileBaseY * cellSize));
+  if (typeof Path2D !== "undefined") {
+    let cached = regionMaskPathCache.get(mask);
+    if (!cached || cached.cellSize !== cellSize) {
+      const fillPath = new Path2D();
+      const edgePath = new Path2D();
+      for (let y = minY; y <= maxY; y++) {
+        const rowOff = y * w;
+        const y0 = Math.floor(y * cellSize);
+        const y1 = Math.floor((y + 1) * cellSize);
+        let x = minX;
+        while (x <= maxX) {
+          if (!mask[rowOff + x]) { x++; continue; }
+          const sx = x;
+          while (x <= maxX && mask[rowOff + x]) x++;
+          const x0 = Math.floor(sx * cellSize);
+          const x1 = Math.floor(x * cellSize);
+          fillPath.rect(x0, y0, x1 - x0, y1 - y0);
+        }
+        // Horizontal edges
+        const pyTop = y0 + 0.5;
+        const pyBot = y1 - 0.5;
+        x = minX;
+        while (x <= maxX) {
+          const top = mask[rowOff + x] && (y === 0 || !mask[(y - 1) * w + x]);
+          if (!top) { x++; continue; }
+          const sx = x;
+          while (x <= maxX && mask[rowOff + x] && (y === 0 || !mask[(y - 1) * w + x])) x++;
+          edgePath.moveTo(Math.floor(sx * cellSize), pyTop);
+          edgePath.lineTo(Math.floor(x * cellSize), pyTop);
+        }
+        x = minX;
+        while (x <= maxX) {
+          const bot = mask[rowOff + x] && (y === region.h - 1 || !mask[(y + 1) * w + x]);
+          if (!bot) { x++; continue; }
+          const sx = x;
+          while (x <= maxX && mask[rowOff + x] && (y === region.h - 1 || !mask[(y + 1) * w + x])) x++;
+          edgePath.moveTo(Math.floor(sx * cellSize), pyBot);
+          edgePath.lineTo(Math.floor(x * cellSize), pyBot);
+        }
+      }
+      for (let x = minX; x <= maxX; x++) {
+        const pxLeft = Math.floor(x * cellSize) + 0.5;
+        const pxRight = Math.floor((x + 1) * cellSize) - 0.5;
+        let y = minY;
+        while (y <= maxY) {
+          const left = mask[y * w + x] && (x === 0 || !mask[y * w + (x - 1)]);
+          if (!left) { y++; continue; }
+          const sy = y;
+          while (y <= maxY && mask[y * w + x] && (x === 0 || !mask[y * w + (x - 1)])) y++;
+          edgePath.moveTo(pxLeft, Math.floor(sy * cellSize));
+          edgePath.lineTo(pxLeft, Math.floor(y * cellSize));
+        }
+        y = minY;
+        while (y <= maxY) {
+          const right = mask[y * w + x] && (x === w - 1 || !mask[y * w + (x + 1)]);
+          if (!right) { y++; continue; }
+          const sy = y;
+          while (y <= maxY && mask[y * w + x] && (x === w - 1 || !mask[y * w + (x + 1)])) y++;
+          edgePath.moveTo(pxRight, Math.floor(sy * cellSize));
+          edgePath.lineTo(pxRight, Math.floor(y * cellSize));
+        }
+      }
+      cached = { cellSize, fillPath, edgePath };
+      regionMaskPathCache.set(mask, cached);
+    }
+    ctx.fillStyle = fillColor;
+    ctx.fill(cached.fillPath);
+    ctx.setLineDash([Math.max(2, 4 / scale), Math.max(2, 3 / scale)]);
+    ctx.strokeStyle = outerShadow;
+    ctx.lineWidth = lineW + Math.max(0.5, 0.75 / scale);
+    ctx.stroke(cached.edgePath);
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth = lineW;
+    ctx.stroke(cached.edgePath);
+    ctx.setLineDash([]);
+    ctx.restore();
+    return;
+  }
+
+  ctx.fillStyle = fillColor;
+  for (let y = minY; y <= maxY; y++) {
+    const rowOff = y * w;
+    const y0 = Math.floor(y * cellSize);
+    const y1 = Math.floor((y + 1) * cellSize);
+    let x = minX;
+    while (x <= maxX) {
+      if (!mask[rowOff + x]) { x++; continue; }
+      const sx = x;
+      while (x <= maxX && mask[rowOff + x]) x++;
+      const x0 = Math.floor(sx * cellSize);
+      const x1 = Math.floor(x * cellSize);
+      ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+    }
+  }
+  ctx.restore();
+}
+
+function getFloodFillPreviewRegion(lx, ly, w, h, { respectSelection = true, ignoreTransparent = false, tolerance = 0, contiguous = true, skipCache = false } = {}) {
   const grid = state.grid;
   if (!grid || lx < 0 || lx >= w || ly < 0 || ly >= h) return null;
   if (respectSelection && !isPixelInActiveSelection(lx, ly)) return null;
@@ -229,16 +359,17 @@ function getFloodFillPreviewOffsets(lx, ly, w, h, { respectSelection = true, ign
   const sel = respectSelection ? state.selection : null;
   const selKey = sel ? `${sel.x},${sel.y},${sel.w},${sel.h},${sel.mask ? sel.mask.length : 0}` : "none";
   const cacheKey = `${state.activeFrameIndex}:${state.activeLayerIndex}:${state.currentHistoryActionId}:${state.undoStack.length}:${w}x${h}:${selKey}:${state.tiledMode}:${respectSelection}:${ignoreTransparent}:${tolerance}:${contiguous}`;
-  if (!skipCache && fillPreviewCache?.cacheKey === cacheKey && fillPreviewCache.gridRef === grid && fillPreviewCache.targetVal === targetVal && fillPreviewCache.cellsSet.has(ly * w + lx)) {
-    return fillPreviewCache.coords.map(([px, py]) => ({ dx: px - lx, dy: py - ly }));
+  if (!skipCache && fillPreviewCache?.cacheKey === cacheKey && fillPreviewCache.gridRef === grid && fillPreviewCache.targetVal === targetVal && fillPreviewCache.region.mask[ly * w + lx]) {
+    return fillPreviewCache.region;
   }
 
-  const matches = createColorMatcher(targetVal, tolerance);
-  const { coords, cellsSet } = contiguous
-    ? collectBfsMatches(grid, lx, ly, w, h, matches, respectSelection)
-    : collectGlobalMatches(grid, w, h, matches, respectSelection);
-  if (!skipCache) fillPreviewCache = { cacheKey, gridRef: grid, targetVal, cellsSet, coords };
-  return coords.map(([px, py]) => ({ dx: px - lx, dy: py - ly }));
+  const { lut, len } = buildRegionMatchLut(targetVal, tolerance);
+  const region = contiguous
+    ? collectBfsMatches(grid, lx, ly, w, h, lut, len, respectSelection)
+    : collectGlobalMatches(grid, w, h, lut, len, respectSelection);
+  if (!region) return null;
+  if (!skipCache) fillPreviewCache = { cacheKey, gridRef: grid, targetVal, region };
+  return region;
 }
 
 function drawEyedropperBadge(ctx, px, py, rx, ry, rw, rh, w, h, maxW, maxH, cellSize, zoom) {
@@ -259,13 +390,13 @@ function drawEyedropperBadge(ctx, px, py, rx, ry, rw, rh, w, h, maxW, maxH, cell
 function tryDrawRegionPreview(ctx, cx, cy, w, h, cellSize, cfg, opacity, outerShadow, lineW) {
   const lx = ((cx % w) + w) % w, ly = ((cy % h) + h) % h;
   const isBgEraser = state.currentTool === "backgroundEraser", isMagic = state.currentTool === "magicSelect";
-  const fillOffsets = getFloodFillPreviewOffsets(lx, ly, w, h, {
+  const region = getFloodFillPreviewRegion(lx, ly, w, h, {
     respectSelection: !isBgEraser && !isMagic,
     ignoreTransparent: isBgEraser,
     tolerance: isMagic ? (Number(state.magicTolerance) || 0) : 0,
     contiguous: isMagic ? state.magicContiguous !== false : true,
   });
-  if (!fillOffsets?.length) return false;
+  if (!region) return false;
   const activeBucketHex =
     !isBgEraser && !isMagic && cfg.fillUseActiveColor !== false && state.currentColorIndex !== 0
       ? state.paletteMap?.[state.currentColorIndex] || null
@@ -277,21 +408,29 @@ function tryDrawRegionPreview(ctx, cx, cy, w, h, cellSize, cfg, opacity, outerSh
       : (activeBucketHex || cfg.fillPreviewColor || "#38bdf838");
   const activeFillAlpha = Math.max(0.1, Math.min(1, Number(cfg.activeColorAlpha ?? 0.75) || 0.75));
   const fillRgba = activeBucketHex ? hexToRgba(activeBucketHex, activeFillAlpha) : hexToRgba(regionHex, 1);
+  const strokeRgba = hexToRgba(regionHex, Math.max(0.65, opacity));
+  const tileBaseX = Math.floor(cx / w) * w;
+  const tileBaseY = Math.floor(cy / h) * h;
+
   ctx.save();
-  strokeCellsFootprint(ctx, cx, cy, fillOffsets, cellSize, hexToRgba(regionHex, Math.max(0.65, opacity)), fillRgba, outerShadow, lineW, true);
+  drawRegionMaskOverlay(ctx, tileBaseX, tileBaseY, region, cellSize, strokeRgba, fillRgba, outerShadow, lineW);
   if (!isBgEraser && !isMagic && isSymmetryActive()) {
-    const covered = new Set(fillOffsets.map(({ dx, dy }) => `${lx + dx},${ly + dy}`));
-    const tileBaseX = Math.floor(cx / w) * w;
-    const tileBaseY = Math.floor(cy / h) * h;
     const symPts = getSymmetryPoints(lx, ly, w, h);
+    const covered = [region.mask];
     ctx.globalAlpha = 0.65;
     for (let i = 1; i < symPts.length; i++) {
       const [sx, sy] = symPts[i];
-      if (sx < 0 || sx >= w || sy < 0 || sy >= h || covered.has(`${sx},${sy}`)) continue;
-      const symOffsets = getFloodFillPreviewOffsets(sx, sy, w, h, { respectSelection: true, skipCache: true });
-      if (!symOffsets?.length) continue;
-      for (const { dx, dy } of symOffsets) covered.add(`${sx + dx},${sy + dy}`);
-      strokeCellsFootprint(ctx, tileBaseX + sx, tileBaseY + sy, symOffsets, cellSize, hexToRgba(regionHex, Math.max(0.65, opacity)), fillRgba, outerShadow, lineW, true);
+      if (sx < 0 || sx >= w || sy < 0 || sy >= h) continue;
+      const flat = sy * w + sx;
+      let alreadyCovered = false;
+      for (let c = 0; c < covered.length; c++) {
+        if (covered[c][flat]) { alreadyCovered = true; break; }
+      }
+      if (alreadyCovered) continue;
+      const symRegion = getFloodFillPreviewRegion(sx, sy, w, h, { respectSelection: true, skipCache: true });
+      if (!symRegion) continue;
+      covered.push(symRegion.mask);
+      drawRegionMaskOverlay(ctx, tileBaseX, tileBaseY, symRegion, cellSize, strokeRgba, fillRgba, outerShadow, lineW);
     }
   }
   ctx.restore();

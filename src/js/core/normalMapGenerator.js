@@ -93,34 +93,77 @@ function computeDistanceField(alphaMask, w, h, tileable = false) {
 }
 
 function smoothHeightmap(height, alphaMask, w, h, passes, tileable) {
+  if (passes <= 0 || w <= 0 || h <= 0) return height;
+  const n = w * h;
   let cur = height;
-  for (let p = 0; p < passes; p++) {
-    const next = new Float32Array(w * h);
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        const idx = y * w + x;
-        if (!alphaMask[idx]) continue;
-        let sum = 0;
-        let weight = 0;
-        for (let dy = -1; dy <= 1; dy++) {
-          for (let dx = -1; dx <= 1; dx++) {
-            let sx = x + dx;
-            let sy = y + dy;
-            if (tileable) {
-              sx = ((sx % w) + w) % w;
-              sy = ((sy % h) + h) % h;
-            } else if (sx < 0 || sx >= w || sy < 0 || sy >= h) {
-              continue;
-            }
-            const k = dx === 0 && dy === 0 ? 4 : dx === 0 || dy === 0 ? 2 : 1;
-            sum += cur[sy * w + sx] * k;
-            weight += k;
-          }
+  let next = new Float32Array(n);
+  let spare = passes > 1 ? new Float32Array(n) : null;
+
+  const smoothBorderPixel = (x, y, src, dst) => {
+    const idx = y * w + x;
+    if (!alphaMask[idx]) {
+      dst[idx] = 0;
+      return;
+    }
+    let sum = 0;
+    let weight = 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        let sx = x + dx;
+        let sy = y + dy;
+        if (tileable) {
+          sx = ((sx % w) + w) % w;
+          sy = ((sy % h) + h) % h;
+        } else if (sx < 0 || sx >= w || sy < 0 || sy >= h) {
+          continue;
         }
-        next[idx] = weight > 0 ? sum / weight : cur[idx];
+        const k = dx === 0 && dy === 0 ? 4 : dx === 0 || dy === 0 ? 2 : 1;
+        sum += src[sy * w + sx] * k;
+        weight += k;
       }
     }
+    dst[idx] = weight > 0 ? sum / weight : src[idx];
+  };
+
+  for (let p = 0; p < passes; p++) {
+    // Interior [1..h-2] x [1..w-2]: vecindad 3x3 siempre completa -> peso fijo 16 (x 0.0625)
+    for (let y = 1; y < h - 1; y++) {
+      const rowOff = y * w;
+      const ymOff = rowOff - w;
+      const ypOff = rowOff + w;
+      for (let x = 1; x < w - 1; x++) {
+        const idx = rowOff + x;
+        if (!alphaMask[idx]) {
+          next[idx] = 0;
+          continue;
+        }
+        next[idx] =
+          (cur[ymOff + x - 1] +
+            2 * cur[ymOff + x] +
+            cur[ymOff + x + 1] +
+            2 * cur[rowOff + x - 1] +
+            4 * cur[idx] +
+            2 * cur[rowOff + x + 1] +
+            cur[ypOff + x - 1] +
+            2 * cur[ypOff + x] +
+            cur[ypOff + x + 1]) *
+          0.0625;
+      }
+    }
+
+    // Bordes (fila 0, fila h-1, col 0, col w-1)
+    for (let x = 0; x < w; x++) {
+      smoothBorderPixel(x, 0, cur, next);
+      if (h > 1) smoothBorderPixel(x, h - 1, cur, next);
+    }
+    for (let y = 1; y < h - 1; y++) {
+      smoothBorderPixel(0, y, cur, next);
+      if (w > 1) smoothBorderPixel(w - 1, y, cur, next);
+    }
+
+    const tmp = cur === height ? spare : cur;
     cur = next;
+    next = tmp || new Float32Array(n);
   }
   return cur;
 }

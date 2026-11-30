@@ -189,6 +189,9 @@ export function updateToolOptionsUI(toolName = state.currentTool) {
   const optPencil = document.getElementById("optPencilSelector");
 
   const ftActive = Boolean(state.freeTransform);
+  if (toolName !== "move" && state.floatingSelection) {
+    state.floatingSelection = null;
+  }
   if (optFT) {
     optFT.style.display = ftActive ? "flex" : "none";
     if (ftActive) {

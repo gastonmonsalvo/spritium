@@ -72,7 +72,7 @@ export function renderRulers() {
     ? state.rulerGuides.map((g) => `${g.axis}:${g.pos}`).join(",")
     : "";
   const symSig = isSymmetryActive()
-    ? `${state.mirrorH ? 1 : 0}${state.mirrorV ? 1 : 0}${state.mirrorRadial90 ? 1 : 0}${state.mirrorRadial45 ? 1 : 0}:${state.symAxisX ?? ""}:${state.symAxisY ?? ""}`
+    ? `${state.mirrorH ? 1 : 0}${state.mirrorV ? 1 : 0}${state.mirrorDiagMain ? 1 : 0}${state.mirrorDiagAnti ? 1 : 0}:${state.mirrorRadial || "none"}:${state.symmetryCenterMode || "edge"}:${state.symmetryAxisX ?? ""}:${state.symmetryAxisY ?? ""}`
     : "";
   const sig = `${displayW}x${displayH}:${state.zoom || 1}:${state.tiledMode || "none"}:${isLight ? 1 : 0}${isWin98 ? 1 : 0}:${state.cursorPos?.x ?? ""},${state.cursorPos?.y ?? ""}:${guidesSig}:${symSig}:${state.customGrid?.enabled ? `${state.customGrid.w}x${state.customGrid.h}` : ""}`;
   if (sig === lastRulerSig) return;

@@ -56,48 +56,54 @@ function floodFillSingle(startX, startY, newColor, w, h, hasSelection) {
     return;
   }
 
-  // Ruta estándar SOTA: Scanline Flood Fill iterativo con pila
-  const canFill = (x, y) =>
-    x >= 0 &&
-    x < w &&
-    y >= 0 &&
-    y < h &&
-    state.grid[y][x] === baseColor &&
-    (!hasSelection || isInsideSelection(x, y));
+  // Ruta estándar SOTA: Scanline Flood Fill iterativo con pila tipada Int32Array
+  const stackX = new Int32Array(w * h);
+  const stackY = new Int32Array(w * h);
+  let sp = 0;
+  stackX[sp] = startX;
+  stackY[sp] = startY;
+  sp++;
 
-  const stack = [startX, startY];
-  while (stack.length > 0) {
-    const y = stack.pop();
-    const x = stack.pop();
-    if (!canFill(x, y)) continue;
+  while (sp > 0) {
+    sp--;
+    const x = stackX[sp];
+    const y = stackY[sp];
+    if (x < 0 || x >= w || y < 0 || y >= h) continue;
+    const row = state.grid[y];
+    if (row[x] !== baseColor || (hasSelection && !isInsideSelection(x, y))) continue;
 
     let lx = x;
-    while (lx > 0 && canFill(lx - 1, y)) lx--;
+    while (lx > 0 && row[lx - 1] === baseColor && (!hasSelection || isInsideSelection(lx - 1, y))) lx--;
 
     let rx = x;
-    while (rx < w - 1 && canFill(rx + 1, y)) rx++;
+    while (rx < w - 1 && row[rx + 1] === baseColor && (!hasSelection || isInsideSelection(rx + 1, y))) rx++;
 
-    const row = state.grid[y];
+    const rowUp = y > 0 ? state.grid[y - 1] : null;
+    const rowDown = y < h - 1 ? state.grid[y + 1] : null;
     let spanAbove = false;
     let spanBelow = false;
 
     for (let cx = lx; cx <= rx; cx++) {
       row[cx] = newColor;
 
-      if (y > 0) {
-        const matchUp = canFill(cx, y - 1);
+      if (rowUp) {
+        const matchUp = rowUp[cx] === baseColor && (!hasSelection || isInsideSelection(cx, y - 1));
         if (!spanAbove && matchUp) {
-          stack.push(cx, y - 1);
+          stackX[sp] = cx;
+          stackY[sp] = y - 1;
+          sp++;
           spanAbove = true;
         } else if (spanAbove && !matchUp) {
           spanAbove = false;
         }
       }
 
-      if (y < h - 1) {
-        const matchDown = canFill(cx, y + 1);
+      if (rowDown) {
+        const matchDown = rowDown[cx] === baseColor && (!hasSelection || isInsideSelection(cx, y + 1));
         if (!spanBelow && matchDown) {
-          stack.push(cx, y + 1);
+          stackX[sp] = cx;
+          stackY[sp] = y + 1;
+          sp++;
           spanBelow = true;
         } else if (spanBelow && !matchDown) {
           spanBelow = false;

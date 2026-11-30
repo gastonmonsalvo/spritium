@@ -117,12 +117,22 @@ async function pruneAutosaveCheckpoints(db) {
   await idbWrite(db, STORE_AUTOSAVE, (s) => { for (const old of toDelete) s.delete(old.id); });
 }
 
+let lastAutosaveThumb = null;
+let lastAutosaveThumbAt = 0;
+
 /** Guarda el estado actual del proyecto como respaldo de recuperación en IndexedDB. */
 export async function saveAutosave() {
   try {
     const db = await openDB();
-    const snap = buildCurrentProjectSnapshot();
     const now = Date.now();
+    const reuseThumb = Boolean(lastAutosaveThumb && now - lastAutosaveThumbAt < 10000);
+    const snap = buildCurrentProjectSnapshot();
+    if (!reuseThumb && snap.thumbnailDataUrl) {
+      lastAutosaveThumb = snap.thumbnailDataUrl;
+      lastAutosaveThumbAt = now;
+    } else if (reuseThumb && lastAutosaveThumb) {
+      snap.thumbnailDataUrl = lastAutosaveThumb;
+    }
     const record = {
       id: "current", name: snap.name, size: snap.gridSize,
       width: snap.gridWidth || snap.gridSize, height: snap.gridHeight || snap.gridSize,
@@ -161,10 +171,17 @@ export async function deleteAutosaveRecord(id) {
   } catch {}
 }
 
-/** Programa un autoguardado (Crash Recovery) con debounce de 800 ms. */
+/** Programa un autoguardado (Crash Recovery) con debounce de 2000 ms y ejecución cooperativa. */
 export function scheduleAutosave() {
   if (autosaveTimer !== null) clearTimeout(autosaveTimer);
-  autosaveTimer = setTimeout(() => { autosaveTimer = null; saveAutosave(); }, 800);
+  autosaveTimer = setTimeout(() => {
+    autosaveTimer = null;
+    if (typeof requestIdleCallback === "function") {
+      requestIdleCallback(() => { saveAutosave(); }, { timeout: 4000 });
+    } else {
+      saveAutosave();
+    }
+  }, 2000);
 }
 
 /** Recupera la última sesión autoguardada en IndexedDB. */

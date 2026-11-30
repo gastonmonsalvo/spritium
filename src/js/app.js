@@ -6,7 +6,7 @@
 import { fetchConfig } from "./core/api.js";
 import { state, subscribe } from "./core/state.js";
 import { initFlightRecorder } from "./core/flightRecorder.js";
-import { initCanvas, renderAll, applyZoom } from "./canvas/canvas.js";
+import { initCanvas, renderAll, applyZoom, markActiveLayerDirtyFull } from "./canvas/canvas.js";
 import { renderRulers } from "./canvas/rulers.js";
 import { setupMouseEvents, setupKeyboardShortcuts } from "./input.js";
 import { i18n } from "./i18n/I18nService.js";
@@ -47,8 +47,13 @@ function mountViews() {
 }
 
 function subscribeStateObservers() {
-  subscribe("history", () => {
+  subscribe("history", (payload) => {
     syncLinkedCelsForActiveLayer();
+    if (payload?.kind === "layer" || payload?.kind === "delta") {
+      markActiveLayerDirtyFull();
+      renderAll();
+      return;
+    }
     ui.updateResolutionButtons(state.gridWidth || state.gridSize, state.gridHeight || state.gridSize);
     syncThemeSelectValue();
     buildPaletteUI();

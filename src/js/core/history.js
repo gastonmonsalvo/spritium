@@ -14,6 +14,7 @@ import {
   cloneFrameTags,
   cloneLayers,
 } from "./stateStore.js";
+import { applyGridDelta } from "../history/PixelDelta.js";
 
 function cloneFrames(frames) {
   return (frames || []).map((f) => {
@@ -104,7 +105,97 @@ function captureLayerSnapshot(layerIndex = state.activeLayerIndex) {
 
 let nextHistoryActionId = 1;
 
+function compactLayerSnapshotToDelta(snap) {
+  if (!snap || snap.kind !== "layer" || !snap.packedGrid || snap.isTilemap) return;
+  const { w, h, packedGrid, layerIndex } = snap;
+  if (w * h <= 4096) return;
+  const targetLayer = state.layers?.[layerIndex];
+  const grid = targetLayer?.grid;
+  if (!grid) return;
+
+  let minX = w;
+  let minY = h;
+  let maxX = -1;
+  let maxY = -1;
+  for (let y = 0; y < h; y++) {
+    const row = grid[y];
+    const offset = y * w;
+    for (let x = 0; x < w; x++) {
+      const prevVal = packedGrid[offset + x];
+      const nextVal = row ? (row[x] || 0) : 0;
+      if (prevVal !== nextVal) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX < minX || maxY < minY) return;
+
+  const dw = maxX - minX + 1;
+  const dh = maxY - minY + 1;
+  if (dw * dh * 2 >= w * h) return;
+
+  const before = new Uint16Array(dw * dh);
+  const after = new Uint16Array(dw * dh);
+  for (let r = 0; r < dh; r++) {
+    const sy = minY + r;
+    const srcOff = sy * w;
+    const dstOff = r * dw;
+    const row = grid[sy];
+    for (let c = 0; c < dw; c++) {
+      const sx = minX + c;
+      before[dstOff + c] = packedGrid[srcOff + sx];
+      after[dstOff + c] = row ? (row[sx] || 0) : 0;
+    }
+  }
+
+  snap.kind = "delta";
+  snap.delta = { x: minX, y: minY, w: dw, h: dh, before, after };
+  delete snap.packedGrid;
+}
+
+/**
+ * Compacta la última entrada incremental del historial a un `PixelDelta` disperso tras finalizar un trazo.
+ */
+export function commitLayerHistoryDelta() {
+  const len = state.undoStack?.length || 0;
+  if (len === 0) return;
+  compactLayerSnapshotToDelta(state.undoStack[len - 1]);
+}
+
 function applySnapshot(snap, oppositeStack) {
+  if (snap.kind === "delta" && snap.delta && state.layers[snap.layerIndex]) {
+    const targetLayer = state.layers[snap.layerIndex];
+    if (snap.w && snap.h && (snap.w !== state.gridWidth || snap.h !== state.gridHeight)) {
+      setGridSize(snap.w, snap.h);
+    }
+    const isUndo = oppositeStack === state.redoStack;
+    oppositeStack.push({
+      kind: "delta",
+      layerIndex: snap.layerIndex,
+      w: snap.w,
+      h: snap.h,
+      delta: snap.delta,
+      outOfBounds: Array.isArray(targetLayer.outOfBounds) ? targetLayer.outOfBounds.map((p) => [...p]) : [],
+      isDirtySinceImport: state.isDirtySinceImport,
+      selection: state.selection ? { ...state.selection } : null,
+      actionId: state.currentHistoryActionId,
+    });
+    applyGridDelta(targetLayer.grid, snap.delta, isUndo ? "before" : "after");
+    targetLayer.outOfBounds = Array.isArray(snap.outOfBounds)
+      ? snap.outOfBounds.map((p) => [...p])
+      : [];
+    state.activeLayerIndex = snap.layerIndex;
+    state.grid = targetLayer.grid;
+    state.isDirtySinceImport = Boolean(snap.isDirtySinceImport);
+    state.selection = snap.selection ? { ...snap.selection } : null;
+    state.floatingSelection = null;
+    state.currentHistoryActionId = snap.actionId ?? 0;
+    return;
+  }
+
   if (snap.kind === "layer" && state.layers[snap.layerIndex]) {
     const opp = captureLayerSnapshot(snap.layerIndex);
     opp.actionId = state.currentHistoryActionId;
@@ -168,6 +259,7 @@ function applySnapshot(snap, oppositeStack) {
  * Guarda un Memento completo (usar en cambios estructurales: capas, resolución, tema).
  */
 export function pushState() {
+  commitLayerHistoryDelta();
   state.resBaseSnapshot = null;
   state.rotSpriteSession = null;
   const snap = captureFullSnapshot();
@@ -187,6 +279,7 @@ export function pushState() {
  * @param {boolean} [keepRotSession=false]
  */
 export function pushLayerState(keepRotSession = false) {
+  commitLayerHistoryDelta();
   state.resBaseSnapshot = null;
   if (!keepRotSession) state.rotSpriteSession = null;
   const snap = captureLayerSnapshot(state.activeLayerIndex);
@@ -206,8 +299,10 @@ export function pushLayerState(keepRotSession = false) {
  */
 export function undo() {
   if (state.undoStack.length === 0) return false;
-  applySnapshot(state.undoStack.pop(), state.redoStack);
-  notify("history");
+  commitLayerHistoryDelta();
+  const snap = state.undoStack.pop();
+  applySnapshot(snap, state.redoStack);
+  notify("history", { kind: snap.kind });
   return true;
 }
 
@@ -216,8 +311,9 @@ export function undo() {
  */
 export function redo() {
   if (state.redoStack.length === 0) return false;
-  applySnapshot(state.redoStack.pop(), state.undoStack);
-  notify("history");
+  const snap = state.redoStack.pop();
+  applySnapshot(snap, state.undoStack);
+  notify("history", { kind: snap.kind });
   return true;
 }
 
@@ -231,25 +327,31 @@ export function jumpToHistoryAction(targetActionId) {
 
   const inUndo = state.undoStack.some((s) => s.actionId === targetActionId);
   if (inUndo) {
+    let allIncremental = true;
     while (
       state.undoStack.length > 0 &&
       state.currentHistoryActionId !== targetActionId
     ) {
-      applySnapshot(state.undoStack.pop(), state.redoStack);
+      const snap = state.undoStack.pop();
+      if (snap.kind !== "layer" && snap.kind !== "delta") allIncremental = false;
+      applySnapshot(snap, state.redoStack);
     }
-    notify("history");
+    notify("history", { kind: allIncremental ? "layer" : "full" });
     return true;
   }
 
   const inRedo = state.redoStack.some((s) => s.actionId === targetActionId);
   if (inRedo) {
+    let allIncremental = true;
     while (
       state.redoStack.length > 0 &&
       state.currentHistoryActionId !== targetActionId
     ) {
-      applySnapshot(state.redoStack.pop(), state.undoStack);
+      const snap = state.redoStack.pop();
+      if (snap.kind !== "layer" && snap.kind !== "delta") allIncremental = false;
+      applySnapshot(snap, state.undoStack);
     }
-    notify("history");
+    notify("history", { kind: allIncremental ? "layer" : "full" });
     return true;
   }
 
