@@ -362,8 +362,9 @@ export function updateToolOptionsUI(toolName = state.currentTool) {
   if (isFilter) {
     lastFilterTool = toolName;
     const filterBtn = document.getElementById("toolFilterBrush");
-    const iconName = toolName === "jumble" ? "shuffle" : toolName === "noise" ? "sparkles" : "droplet";
+    const iconName = toolName === "jumble" ? "shuffle" : toolName === "noise" ? "grip" : "droplet";
     if (filterBtn) {
+      filterBtn.dataset.activeSubtool = toolName;
       filterBtn.innerHTML = `<i data-lucide="${iconName}" class="ui-icon"></i>`;
       refreshIcons(filterBtn);
     }
@@ -371,6 +372,7 @@ export function updateToolOptionsUI(toolName = state.currentTool) {
     document.getElementById("filterBtnJumble")?.classList.toggle("active", toolName === "jumble");
     document.getElementById("filterBtnNoise")?.classList.toggle("active", toolName === "noise");
   }
+  notify("tool:changed", toolName);
 }
 
 const MOBILE_TOOL_ICONS = {
@@ -395,8 +397,8 @@ const MOBILE_TOOL_ICONS = {
   shading: "sun-dim",
   blur: "droplet",
   jumble: "shuffle",
-  noise: "sparkles",
-  backgroundEraser: "eraser",
+  noise: "grip",
+  backgroundEraser: "sparkles",
 };
 
 let previousToolBeforeEyedropper = "pencil";

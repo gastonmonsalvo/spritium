@@ -24,7 +24,7 @@ export const DOCK_MODULES = [
 export function getDefaultFloatPosition(moduleEl) {
   const ws = document.getElementById("workspace");
   const rect = ws?.getBoundingClientRect();
-  const w = moduleEl?.offsetWidth || 152;
+  const w = moduleEl?.offsetWidth || 164;
   if (rect && rect.width > 0) {
     return { left: Math.max(12, Math.round(rect.right - w - 14)), top: Math.max(48, Math.round(rect.top + 12)) };
   }
@@ -163,7 +163,7 @@ export function floatModuleAt(moduleEl, floatBtn, left, top, { persist = true, w
   if (width) moduleEl.style.width = `${width}px`;
   if (height) moduleEl.style.height = `${height}px`;
   const maxX = Math.max(8, window.innerWidth - (moduleEl.offsetWidth || 276) - 8);
-  const maxY = Math.max(44, window.innerHeight - 90);
+  const maxY = Math.max(44, window.innerHeight - (moduleEl.offsetHeight || 168) - 8);
   const clampedLeft = Math.max(8, Math.min(maxX, left));
   const clampedTop = Math.max(44, Math.min(maxY, top));
   moduleEl.style.left = `${clampedLeft}px`;
@@ -231,7 +231,7 @@ export function resetDockedPanels() {
   for (const def of DOCK_MODULES) {
     const el = document.getElementById(def.id), floatBtn = document.getElementById(def.btnId);
     if (el) {
-      el.classList.remove("is-pinned", "preview-minimized", "collapsed");
+      el.classList.remove("is-pinned", "collapsed");
       el.style.left = "";
       el.style.top = "";
       el.style.width = "";

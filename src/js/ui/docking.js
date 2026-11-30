@@ -178,17 +178,6 @@ function bindBrushAndZoomSliders() {
     syncPreviewPlayButton();
     refreshIcons(btnPreviewPlay);
   }
-
-  const btnCollapsePreview = document.getElementById("btnCollapsePreview");
-  const modulePreview = document.getElementById("modulePreview");
-  if (btnCollapsePreview && modulePreview) {
-    btnCollapsePreview.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const minimized = modulePreview.classList.toggle("preview-minimized");
-      btnCollapsePreview.classList.toggle("active", minimized);
-      btnCollapsePreview.title = minimized ? "Expandir Vista Previa" : "Minimizar Vista Previa";
-    });
-  }
 }
 
 /** Inicializa colapso, redimensionado, arrastre modular, chincheta y restauración de layout. */

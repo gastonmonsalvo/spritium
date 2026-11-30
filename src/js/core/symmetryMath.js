@@ -127,3 +127,104 @@ export function getSymmetryPoints(x, y, w, h) {
   }
   return out;
 }
+
+const SYM_VX = new Float64Array(32);
+const SYM_VY = new Float64Array(32);
+const SYM_PX = new Int32Array(32);
+const SYM_PY = new Int32Array(32);
+
+/**
+ * Invoca `cb(px, py)` por cada coordenada simétrica deduplicada sin asignaciones en heap.
+ * @param {number} x
+ * @param {number} y
+ * @param {number | undefined} w
+ * @param {number | undefined} h
+ * @param {(px: number, py: number) => void} cb
+ */
+export function forEachSymmetryPoint(x, y, w, h, cb) {
+  if (!isSymmetryActive()) {
+    cb(x, y);
+    return;
+  }
+  const dims = w && h ? { w, h } : getGridDims();
+  const { axisX, axisY } = getSymmetryPivot(dims.w, dims.h);
+  const dx = x + 0.5 - axisX;
+  const dy = y + 0.5 - axisY;
+
+  let count = 0;
+  if (state.mirrorRadial === "oct45") {
+    SYM_VX[0] = dx; SYM_VY[0] = dy;
+    SYM_VX[1] = -dx; SYM_VY[1] = dy;
+    SYM_VX[2] = dx; SYM_VY[2] = -dy;
+    SYM_VX[3] = -dx; SYM_VY[3] = -dy;
+    SYM_VX[4] = dy; SYM_VY[4] = dx;
+    SYM_VX[5] = -dy; SYM_VY[5] = dx;
+    SYM_VX[6] = dy; SYM_VY[6] = -dx;
+    SYM_VX[7] = -dy; SYM_VY[7] = -dx;
+    count = 8;
+  } else {
+    if (state.mirrorRadial === "rot90") {
+      SYM_VX[0] = dx; SYM_VY[0] = dy;
+      SYM_VX[1] = -dy; SYM_VY[1] = dx;
+      SYM_VX[2] = -dx; SYM_VY[2] = -dy;
+      SYM_VX[3] = dy; SYM_VY[3] = -dx;
+      count = 4;
+    } else {
+      SYM_VX[0] = dx; SYM_VY[0] = dy;
+      count = 1;
+    }
+    if (state.mirrorH) {
+      const len = count;
+      for (let i = 0; i < len; i++) {
+        SYM_VX[count] = -SYM_VX[i];
+        SYM_VY[count] = SYM_VY[i];
+        count++;
+      }
+    }
+    if (state.mirrorV) {
+      const len = count;
+      for (let i = 0; i < len; i++) {
+        SYM_VX[count] = SYM_VX[i];
+        SYM_VY[count] = -SYM_VY[i];
+        count++;
+      }
+    }
+    if (state.mirrorDiagMain) {
+      const len = count;
+      for (let i = 0; i < len; i++) {
+        SYM_VX[count] = SYM_VY[i];
+        SYM_VY[count] = SYM_VX[i];
+        count++;
+      }
+    }
+    if (state.mirrorDiagAnti) {
+      const len = count;
+      for (let i = 0; i < len; i++) {
+        SYM_VX[count] = -SYM_VY[i];
+        SYM_VY[count] = -SYM_VX[i];
+        count++;
+      }
+    }
+  }
+
+  let unique = 0;
+  for (let i = 0; i < count; i++) {
+    const px = Math.round(axisX + SYM_VX[i] - 0.5);
+    const py = Math.round(axisY + SYM_VY[i] - 0.5);
+    let dup = false;
+    for (let j = 0; j < unique; j++) {
+      if (SYM_PX[j] === px && SYM_PY[j] === py) {
+        dup = true;
+        break;
+      }
+    }
+    if (!dup) {
+      SYM_PX[unique] = px;
+      SYM_PY[unique] = py;
+      unique++;
+    }
+  }
+  for (let i = 0; i < unique; i++) {
+    cb(SYM_PX[i], SYM_PY[i]);
+  }
+}

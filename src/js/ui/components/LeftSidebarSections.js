@@ -88,7 +88,7 @@ function renderLineAndShapeOptions() {
     <div id="optFilterSelector" style="display: none; gap: 4px">
       <button type="button" id="filterBtnBlur" class="tool-btn active" data-action="setTool" data-action-arg="blur" style="flex: 1; font-size: 10.5px; padding: 4px" data-i18n-title="title.blur" title="${tAttr("title.blur")}"><i data-lucide="droplet" class="ui-icon-sm"></i><span data-i18n="tool.blur_short">${tAttr("tool.blur_short")}</span></button>
       <button type="button" id="filterBtnJumble" class="tool-btn" data-action="setTool" data-action-arg="jumble" style="flex: 1; font-size: 10.5px; padding: 4px" data-i18n-title="title.jumble" title="${tAttr("title.jumble")}"><i data-lucide="shuffle" class="ui-icon-sm"></i><span data-i18n="tool.jumble_short">${tAttr("tool.jumble_short")}</span></button>
-      <button type="button" id="filterBtnNoise" class="tool-btn" data-action="setTool" data-action-arg="noise" style="flex: 1; font-size: 10.5px; padding: 4px" data-i18n-title="title.noise" title="${tAttr("title.noise")}"><i data-lucide="sparkles" class="ui-icon-sm"></i><span data-i18n="tool.noise_short">${tAttr("tool.noise_short")}</span></button>
+      <button type="button" id="filterBtnNoise" class="tool-btn" data-action="setTool" data-action-arg="noise" style="flex: 1; font-size: 10.5px; padding: 4px" data-i18n-title="title.noise" title="${tAttr("title.noise")}"><i data-lucide="grip" class="ui-icon-sm"></i><span data-i18n="tool.noise_short">${tAttr("tool.noise_short")}</span></button>
     </div>
     <div id="optNoiseBrushOptions" style="display: none; flex-direction: column; gap: 4px">
       <span style="font-size: 10px; color: var(--text-secondary)" data-i18n="opt.noise_mode">${tAttr("opt.noise_mode")}</span>
@@ -116,13 +116,13 @@ function renderBrushAndWandOptions() {
       </div>
       <input type="range" id="brushSizeInput" min="1" max="64" step="1" value="1" data-i18n-title="title.brush_range" title="${tAttr("title.brush_range")}" style="width: 100%; margin: 0" />
     </div>
+    <div id="brushSolidShapeRow" style="display: none; gap: 4px"></div>
     <div id="optCustomBrushes" style="display: flex; flex-direction: column; gap: 5px; border-top: 1px solid var(--border-subtle); padding-top: 6px">
       <div style="display: flex; align-items: center; justify-content: space-between; gap: 4px">
         <span data-i18n="opt.brushes_dithering" style="font-size: 10px; color: var(--text-secondary)">${tAttr("opt.brushes_dithering")}</span>
         <button type="button" id="btnCustomBrushMode" class="tool-btn" data-action="toggleCustomBrushColorMode" style="display: none; font-size: 9.5px; padding: 2px 5px" data-i18n-title="title.ink_toggle" title="${tAttr("title.ink_toggle")}">${tAttr("opt.ink_primary")}</button>
       </div>
       <div id="brushPatternPresets" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px"></div>
-      <div id="brushSolidShapeRow" style="display: none; gap: 4px"></div>
       <div id="customBrushPicker" class="brush-picker">
         <button type="button" id="btnCustomBrushDropdown" class="brush-picker-trigger" aria-expanded="false" aria-controls="customBrushDropdownMenu" data-i18n-title="title.custom_brush" title="${tAttr("title.custom_brush")}">
           <canvas id="activeCustomBrushThumb" class="brush-thumb-sm" width="18" height="18" style="display: none"></canvas>

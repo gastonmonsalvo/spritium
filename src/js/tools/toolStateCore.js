@@ -33,6 +33,8 @@ export const BRUSH_SIZE_TOOLS = new Set([
   "spray",
 ]);
 
+export const SOLID_SHAPE_ONLY_TOOLS = new Set(["blur", "jumble", "noise", "shading"]);
+
 export const TOOL_MIN_BRUSH_SIZE = {
   spray: 3,
   blur: 3,

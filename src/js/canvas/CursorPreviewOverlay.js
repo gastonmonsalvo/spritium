@@ -7,6 +7,7 @@
 import { state, getGridDims, isSymmetryActive, getSymmetryPoints } from "../core/state.js";
 import { parseColorToRgb } from "../core/color.js";
 import { getBrushShapeOffsets, matchesBrushPattern } from "../tools/customBrushCore.js";
+import { SOLID_SHAPE_ONLY_TOOLS } from "../tools/toolStateCore.js";
 
 const PIXEL_CURSOR_SKIP_TOOLS = new Set(["pan", "zoom"]);
 const BRUSH_FOOTPRINT_TOOLS = new Set(["pencil", "eraser", "shading", "blur", "jumble", "noise", "spray"]);
@@ -50,8 +51,62 @@ function getCustomBrushFootprintOffsets(brush, brushSize) {
   return out.length ? out : [{ dx: 0, dy: 0 }];
 }
 
+const footprintPathCache = new WeakMap();
+
 function strokeCellsFootprint(ctx, cx, cy, offsets, cellSize, strokeColor, fillColor, outerShadow, lineW, dashed = false, perCellAlpha = 0) {
-  const cellSet = new Set(offsets.map((o) => `${o.dx},${o.dy}`));
+  const scale = ctx.getTransform().a || 1;
+  if (typeof Path2D !== "undefined" && perCellAlpha <= 0 && offsets.length > 1) {
+    let cached = footprintPathCache.get(offsets);
+    if (!cached || cached.cellSize !== cellSize) {
+      const cellSet = new Set();
+      for (let i = 0; i < offsets.length; i++) {
+        const o = offsets[i];
+        cellSet.add(((o.dx + 2048) & 0xfff) | (((o.dy + 2048) & 0xfff) << 12));
+      }
+      const fillPath = new Path2D();
+      const edgePath = new Path2D();
+      for (let i = 0; i < offsets.length; i++) {
+        const o = offsets[i];
+        const x0 = Math.floor(o.dx * cellSize);
+        const x1 = Math.floor((o.dx + 1) * cellSize);
+        const y0 = Math.floor(o.dy * cellSize);
+        const y1 = Math.floor((o.dy + 1) * cellSize);
+        fillPath.rect(x0, y0, x1 - x0, y1 - y0);
+        const kUp = ((o.dx + 2048) & 0xfff) | (((o.dy + 2047) & 0xfff) << 12);
+        const kDn = ((o.dx + 2048) & 0xfff) | (((o.dy + 2049) & 0xfff) << 12);
+        const kLt = ((o.dx + 2047) & 0xfff) | (((o.dy + 2048) & 0xfff) << 12);
+        const kRt = ((o.dx + 2049) & 0xfff) | (((o.dy + 2048) & 0xfff) << 12);
+        if (!cellSet.has(kUp)) { edgePath.moveTo(x0, y0 + 0.5); edgePath.lineTo(x1, y0 + 0.5); }
+        if (!cellSet.has(kDn)) { edgePath.moveTo(x0, y1 - 0.5); edgePath.lineTo(x1, y1 - 0.5); }
+        if (!cellSet.has(kLt)) { edgePath.moveTo(x0 + 0.5, y0); edgePath.lineTo(x0 + 0.5, y1); }
+        if (!cellSet.has(kRt)) { edgePath.moveTo(x1 - 0.5, y0); edgePath.lineTo(x1 - 0.5, y1); }
+      }
+      cached = { cellSize, fillPath, edgePath };
+      footprintPathCache.set(offsets, cached);
+    }
+    const tx = Math.floor(cx * cellSize);
+    const ty = Math.floor(cy * cellSize);
+    ctx.save();
+    ctx.translate(tx, ty);
+    ctx.fillStyle = fillColor;
+    ctx.fill(cached.fillPath);
+    if (dashed) ctx.setLineDash([Math.max(2, 4 / scale), Math.max(2, 3 / scale)]);
+    ctx.strokeStyle = outerShadow;
+    ctx.lineWidth = lineW + Math.max(0.5, 0.75 / scale);
+    ctx.stroke(cached.edgePath);
+    ctx.strokeStyle = strokeColor;
+    ctx.lineWidth = lineW;
+    ctx.stroke(cached.edgePath);
+    if (dashed) ctx.setLineDash([]);
+    ctx.restore();
+    return;
+  }
+
+  const cellSet = new Set();
+  for (let i = 0; i < offsets.length; i++) {
+    const o = offsets[i];
+    cellSet.add(((o.dx + 2048) & 0xfff) | (((o.dy + 2048) & 0xfff) << 12));
+  }
   if (perCellAlpha > 0) {
     for (const o of offsets) {
       const px = Math.floor((cx + o.dx) * cellSize);
@@ -73,12 +128,15 @@ function strokeCellsFootprint(ctx, cx, cy, offsets, cellSize, strokeColor, fillC
     const x1 = Math.floor((cx + o.dx + 1) * cellSize);
     const y0 = Math.floor((cy + o.dy) * cellSize);
     const y1 = Math.floor((cy + o.dy + 1) * cellSize);
-    if (!cellSet.has(`${o.dx},${o.dy - 1}`)) { ctx.moveTo(x0, y0 + 0.5); ctx.lineTo(x1, y0 + 0.5); }
-    if (!cellSet.has(`${o.dx},${o.dy + 1}`)) { ctx.moveTo(x0, y1 - 0.5); ctx.lineTo(x1, y1 - 0.5); }
-    if (!cellSet.has(`${o.dx - 1},${o.dy}`)) { ctx.moveTo(x0 + 0.5, y0); ctx.lineTo(x0 + 0.5, y1); }
-    if (!cellSet.has(`${o.dx + 1},${o.dy}`)) { ctx.moveTo(x1 - 0.5, y0); ctx.lineTo(x1 - 0.5, y1); }
+    const kUp = ((o.dx + 2048) & 0xfff) | (((o.dy + 2047) & 0xfff) << 12);
+    const kDn = ((o.dx + 2048) & 0xfff) | (((o.dy + 2049) & 0xfff) << 12);
+    const kLt = ((o.dx + 2047) & 0xfff) | (((o.dy + 2048) & 0xfff) << 12);
+    const kRt = ((o.dx + 2049) & 0xfff) | (((o.dy + 2048) & 0xfff) << 12);
+    if (!cellSet.has(kUp)) { ctx.moveTo(x0, y0 + 0.5); ctx.lineTo(x1, y0 + 0.5); }
+    if (!cellSet.has(kDn)) { ctx.moveTo(x0, y1 - 0.5); ctx.lineTo(x1, y1 - 0.5); }
+    if (!cellSet.has(kLt)) { ctx.moveTo(x0 + 0.5, y0); ctx.lineTo(x0 + 0.5, y1); }
+    if (!cellSet.has(kRt)) { ctx.moveTo(x1 - 0.5, y0); ctx.lineTo(x1 - 0.5, y1); }
   }
-  const scale = ctx.getTransform().a || 1;
   if (dashed) ctx.setLineDash([Math.max(2, 4 / scale), Math.max(2, 3 / scale)]);
   ctx.strokeStyle = outerShadow;
   ctx.lineWidth = lineW + Math.max(0.5, 0.75 / scale);
@@ -295,7 +353,7 @@ export function drawPixelCursorOverlay(ctx, cellSize, zoom) {
   const effectiveShape =
     state.currentTool === "spray"
       ? "circle"
-      : state.currentTool === "pencil" && activePat === "solid"
+      : (state.currentTool === "pencil" && activePat === "solid") || SOLID_SHAPE_ONLY_TOOLS.has(state.currentTool)
         ? state.brushShape || "square"
         : "square";
   const shapeOffsets =
@@ -335,24 +393,11 @@ export function drawPixelCursorOverlay(ctx, cellSize, zoom) {
   const drawAt = (px, py, alpha = 1) => {
     ctx.save();
     ctx.globalAlpha = alpha;
-    if (state.currentTool === "spray" && shapeOffsets) {
-      const density = Math.max(0.1, Math.min(1, Number(state.sprayDensity ?? 0.3)));
-      const dropProb = Math.min(0.85, density * 0.65);
-      ctx.fillStyle = hexToRgba(baseHex, Math.max(0.5, activeFillAlpha));
-      for (const { dx, dy } of shapeOffsets) {
-        const h1 = (((dx + 512) * 374761393) ^ ((dy + 512) * 668265263)) >>> 0;
-        const h2 = Math.imul(h1 ^ (h1 >>> 13), 1274126177) >>> 0;
-        if ((h2 & 1023) / 1024 < dropProb) {
-          const x0 = Math.floor((px + dx) * cellSize);
-          const y0 = Math.floor((py + dy) * cellSize);
-          ctx.fillRect(x0, y0, Math.max(1, Math.floor((px + dx + 1) * cellSize) - x0), Math.max(1, Math.floor((py + dy + 1) * cellSize) - y0));
-        }
-      }
-      strokeCellsFootprint(ctx, px, py, shapeOffsets, cellSize, strokeColor, "transparent", outerShadow, lineW, true);
-    } else if (customOffsets || shapeOffsets) {
+    if (customOffsets || shapeOffsets) {
       const perCellAlpha = useCustomOriginalColors ? Math.max(0.75, opacity) : 0;
       const effStroke = customOffsets ? customStrokeColor : strokeColor;
-      strokeCellsFootprint(ctx, px, py, customOffsets || shapeOffsets, cellSize, effStroke, areaFillColor, outerShadow, lineW, false, perCellAlpha);
+      const effFill = state.currentTool === "spray" ? fillColor : areaFillColor;
+      strokeCellsFootprint(ctx, px, py, customOffsets || shapeOffsets, cellSize, effStroke, effFill, outerShadow, lineW, false, perCellAlpha);
     } else if (hasPattern) {
       const rx = Math.floor((px + brushStart) * cellSize), ry = Math.floor((py + brushStart) * cellSize);
       const rw = Math.floor((px + brushStart + brushSize) * cellSize) - rx, rh = Math.floor((py + brushStart + brushSize) * cellSize) - ry;

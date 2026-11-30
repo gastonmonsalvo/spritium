@@ -12,39 +12,69 @@ function computeDistanceField(alphaMask, w, h, tileable = false) {
     dist[i] = alphaMask[i] ? INF : 0;
   }
 
-  const getD = (x, y) => {
-    if (tileable) {
-      const wx = ((x % w) + w) % w;
-      const wy = ((y % h) + h) % h;
-      return dist[wy * w + wx];
-    }
-    if (x < 0 || x >= w || y < 0 || y >= h) return 0;
-    return dist[y * w + x];
-  };
-
   const passes = tileable ? 2 : 1;
   for (let p = 0; p < passes; p++) {
     for (let y = 0; y < h; y++) {
+      const rowOff = y * w;
       for (let x = 0; x < w; x++) {
-        const idx = y * w + x;
+        const idx = rowOff + x;
         if (dist[idx] === 0) continue;
         let best = dist[idx];
-        best = Math.min(best, getD(x - 1, y) + 1);
-        best = Math.min(best, getD(x, y - 1) + 1);
-        best = Math.min(best, getD(x - 1, y - 1) + 1.4142);
-        best = Math.min(best, getD(x + 1, y - 1) + 1.4142);
+        let d;
+        if (!tileable) {
+          d = (x > 0 ? dist[idx - 1] : 0) + 1;
+          if (d < best) best = d;
+          d = (y > 0 ? dist[idx - w] : 0) + 1;
+          if (d < best) best = d;
+          d = (x > 0 && y > 0 ? dist[idx - w - 1] : 0) + 1.4142;
+          if (d < best) best = d;
+          d = (x + 1 < w && y > 0 ? dist[idx - w + 1] : 0) + 1.4142;
+          if (d < best) best = d;
+        } else {
+          const xm = x > 0 ? x - 1 : w - 1;
+          const xp = x + 1 < w ? x + 1 : 0;
+          const ym = (y > 0 ? y - 1 : h - 1) * w;
+          d = dist[rowOff + xm] + 1;
+          if (d < best) best = d;
+          d = dist[ym + x] + 1;
+          if (d < best) best = d;
+          d = dist[ym + xm] + 1.4142;
+          if (d < best) best = d;
+          d = dist[ym + xp] + 1.4142;
+          if (d < best) best = d;
+        }
         dist[idx] = best;
       }
     }
     for (let y = h - 1; y >= 0; y--) {
+      const rowOff = y * w;
       for (let x = w - 1; x >= 0; x--) {
-        const idx = y * w + x;
+        const idx = rowOff + x;
         if (dist[idx] === 0) continue;
         let best = dist[idx];
-        best = Math.min(best, getD(x + 1, y) + 1);
-        best = Math.min(best, getD(x, y + 1) + 1);
-        best = Math.min(best, getD(x + 1, y + 1) + 1.4142);
-        best = Math.min(best, getD(x - 1, y + 1) + 1.4142);
+        let d;
+        if (!tileable) {
+          d = (x + 1 < w ? dist[idx + 1] : 0) + 1;
+          if (d < best) best = d;
+          d = (y + 1 < h ? dist[idx + w] : 0) + 1;
+          if (d < best) best = d;
+          d = (x + 1 < w && y + 1 < h ? dist[idx + w + 1] : 0) + 1.4142;
+          if (d < best) best = d;
+          d = (x > 0 && y + 1 < h ? dist[idx + w - 1] : 0) + 1.4142;
+          if (d < best) best = d;
+        } else {
+          const xm = x > 0 ? x - 1 : w - 1;
+          const xp = x + 1 < w ? x + 1 : 0;
+          const yp = (y + 1 < h ? y + 1 : 0) * w;
+          d = dist[rowOff + xp] + 1;
+          if (d < best) best = d;
+          d = dist[yp + x] + 1;
+          if (d < best) best = d;
+          d = dist[yp + xp] + 1.4142;
+          if (d < best) best = d;
+          d = dist[yp + xm] + 1.4142;
+          if (d < best) best = d;
+        }
         dist[idx] = best;
       }
     }
@@ -150,20 +180,14 @@ export function generateNormalMapPixels(
   const out = new Uint8ClampedArray(w * h * 4);
   const ySign = convention === "directx" ? -1 : 1;
 
-  const sampleH = (x, y) => {
-    if (tileable) {
-      const wx = ((x % w) + w) % w;
-      const wy = ((y % h) + h) % h;
-      return height[wy * w + wx];
-    }
-    const cx = Math.max(0, Math.min(w - 1, x));
-    const cy = Math.max(0, Math.min(h - 1, y));
-    return height[cy * w + cx];
-  };
-
   for (let y = 0; y < h; y++) {
+    const rowOff = y * w;
+    const ym = tileable ? (y > 0 ? y - 1 : h - 1) : (y > 0 ? y - 1 : 0);
+    const yp = tileable ? (y + 1 < h ? y + 1 : 0) : (y + 1 < h ? y + 1 : h - 1);
+    const ymOff = ym * w;
+    const ypOff = yp * w;
     for (let x = 0; x < w; x++) {
-      const idx = y * w + x;
+      const idx = rowOff + x;
       const o = idx * 4;
       if (!alphaMask[idx]) {
         out[o] = 128;
@@ -173,29 +197,28 @@ export function generateNormalMapPixels(
         continue;
       }
 
-      const tl = sampleH(x - 1, y - 1);
-      const t = sampleH(x, y - 1);
-      const tr = sampleH(x + 1, y - 1);
-      const l = sampleH(x - 1, y);
-      const r = sampleH(x + 1, y);
-      const bl = sampleH(x - 1, y + 1);
-      const b = sampleH(x, y + 1);
-      const br = sampleH(x + 1, y + 1);
+      const xm = tileable ? (x > 0 ? x - 1 : w - 1) : (x > 0 ? x - 1 : 0);
+      const xp = tileable ? (x + 1 < w ? x + 1 : 0) : (x + 1 < w ? x + 1 : w - 1);
+
+      const tl = height[ymOff + xm];
+      const t = height[ymOff + x];
+      const tr = height[ymOff + xp];
+      const l = height[rowOff + xm];
+      const r = height[rowOff + xp];
+      const bl = height[ypOff + xm];
+      const b = height[ypOff + x];
+      const br = height[ypOff + xp];
 
       const dX = (tr + 2 * r + br) - (tl + 2 * l + bl);
       const dY = (bl + 2 * b + br) - (tl + 2 * t + tr);
 
-      let nx = -dX * strength;
-      let ny = dY * strength * ySign;
-      let nz = 1.0;
-      const len = Math.hypot(nx, ny, nz) || 1;
-      nx /= len;
-      ny /= len;
-      nz /= len;
+      const nx = -dX * strength;
+      const ny = dY * strength * ySign;
+      const invLen = 1 / (Math.sqrt(nx * nx + ny * ny + 1) || 1);
 
-      out[o] = Math.round((nx * 0.5 + 0.5) * 255);
-      out[o + 1] = Math.round((ny * 0.5 + 0.5) * 255);
-      out[o + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      out[o] = Math.round((nx * invLen * 0.5 + 0.5) * 255);
+      out[o + 1] = Math.round((ny * invLen * 0.5 + 0.5) * 255);
+      out[o + 2] = Math.round((invLen * 0.5 + 0.5) * 255);
       out[o + 3] = rgba[o + 3];
     }
   }
@@ -239,17 +262,21 @@ export function renderLitSpritePixels(
       const dx = lx - px;
       const dy = -(ly - py);
       const dz = lz;
-      const lLen = Math.hypot(dx, dy, dz) || 1;
-      const ldx = dx / lLen;
-      const ldy = dy / lLen;
-      const ldz = dz / lLen;
+      const invLLen = 1 / (Math.sqrt(dx * dx + dy * dy + dz * dz) || 1);
+      const ldx = dx * invLLen;
+      const ldy = dy * invLLen;
+      const ldz = dz * invLLen;
 
       const ndotl = Math.max(0, nx * ldx + ny * ldy + nz * ldz);
       const hx = ldx;
       const hy = ldy;
       const hz = ldz + 1;
-      const hLen = Math.hypot(hx, hy, hz) || 1;
-      const spec = Math.pow(Math.max(0, (nx * hx + ny * hy + nz * hz) / hLen), 24) * specular;
+      const invHLen = 1 / (Math.sqrt(hx * hx + hy * hy + hz * hz) || 1);
+      const s = Math.max(0, (nx * hx + ny * hy + nz * hz) * invHLen);
+      const s2 = s * s;
+      const s4 = s2 * s2;
+      const s8 = s4 * s4;
+      const spec = (s8 * s8 * s8) * specular;
 
       const diffR = ambient + ndotl * intensity * lr;
       const diffG = ambient + ndotl * intensity * lg;

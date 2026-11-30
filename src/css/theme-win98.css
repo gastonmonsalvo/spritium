@@ -745,6 +745,8 @@ body.theme-win98 #toolBackgroundEraser::before { background-image: url("../asset
 body.theme-win98 #toolMagicSelect::before { background-image: url("../assets/win98/magic-wand.svg"); }
 body.theme-win98 #toolPan::before { background-image: url("../assets/win98/pan.svg"); }
 body.theme-win98 #toolFilterBrush::before { background-image: url("../assets/win98/blur.svg"); }
+body.theme-win98 #toolFilterBrush[data-active-subtool="jumble"]::before { background-image: url("../assets/win98/jumble.svg"); }
+body.theme-win98 #toolFilterBrush[data-active-subtool="noise"]::before { background-image: url("../assets/win98/noise.svg"); }
 body.theme-win98 #filterBtnBlur::before { background-image: url("../assets/win98/blur.svg"); }
 body.theme-win98 #filterBtnJumble::before { background-image: url("../assets/win98/jumble.svg"); }
 body.theme-win98 #filterBtnNoise::before { background-image: url("../assets/win98/noise.svg"); }

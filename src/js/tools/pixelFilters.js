@@ -4,49 +4,20 @@
 
 import { state, getGridDims } from "../core/state.js";
 import { parseColorToRgb, rgbToOklab } from "../core/color.js";
+import { getBrushShapeOffsets } from "./customBrushCore.js";
 import { isInsideSelection, wrapCoordX, wrapCoordY } from "./selectionOps.js";
+import { buildPaletteQuantizer, findNearestPaletteIndex } from "./paletteQuantizeCore.js";
 
-function buildPaletteColorEntries({ withOklab = false } = {}) {
-  const entries = [];
+function createPaletteColorLookup() {
+  const map = new Map();
   for (const [k, hex] of Object.entries(state.paletteMap || {})) {
     const idx = Number(k);
-    if (idx <= 0 || !hex) continue;
-    const rgb = parseColorToRgb(hex);
-    if (!rgb) continue;
-    entries.push(withOklab ? { idx, rgb, lab: rgbToOklab(rgb[0], rgb[1], rgb[2]) } : { idx, rgb });
-  }
-  return entries;
-}
-
-function findNearestPaletteEntry(r, g, b, entries, { useOklab = false } = {}) {
-  if (!entries.length) return 0;
-  let bestIdx = entries[0].idx;
-  let bestDist = Infinity;
-  if (useOklab) {
-    const [tL, tA, tB] = rgbToOklab(r, g, b);
-    for (const entry of entries) {
-      const dL = tL - entry.lab[0];
-      const da = tA - entry.lab[1];
-      const db = tB - entry.lab[2];
-      const d = dL * dL + da * da + db * db;
-      if (d < bestDist) {
-        bestDist = d;
-        bestIdx = entry.idx;
-      }
-    }
-    return bestIdx;
-  }
-  for (const entry of entries) {
-    const dr = r - entry.rgb[0];
-    const dg = g - entry.rgb[1];
-    const db = b - entry.rgb[2];
-    const d = dr * dr + dg * dg + db * db;
-    if (d < bestDist) {
-      bestDist = d;
-      bestIdx = entry.idx;
+    if (idx > 0 && hex) {
+      const rgb = parseColorToRgb(hex);
+      if (rgb) map.set(idx, rgb);
     }
   }
-  return bestIdx;
+  return map;
 }
 
 function createMulberry32(seed) {
@@ -65,24 +36,23 @@ function createMulberry32(seed) {
  * @param {number} cx
  * @param {number} cy
  * @param {number} [brushSize=state.brushSize]
+ * @param {"square" | "circle" | "line" | string} [brushShape=state.brushShape]
  */
-export function applyJumbleAt(cx, cy, brushSize = state.brushSize) {
+export function applyJumbleAt(cx, cy, brushSize = state.brushSize, brushShape = state.brushShape || "square") {
   const { w: gw, h: gh } = getGridDims();
   const size = Math.max(2, Math.min(256, Math.round(Number(brushSize) || 3)));
-  const start = -Math.floor((size - 1) / 2);
-  const end = start + size - 1;
+  const offsets = getBrushShapeOffsets(size, brushShape);
   const coords = [];
   const vals = [];
 
-  for (let dy = start; dy <= end; dy++) {
-    for (let dx = start; dx <= end; dx++) {
-      const x = wrapCoordX(cx + dx, gw);
-      const y = wrapCoordY(cy + dy, gh);
-      if (x < 0 || x >= gw || y < 0 || y >= gh) continue;
-      if (!isInsideSelection(x, y)) continue;
-      coords.push([x, y]);
-      vals.push(state.grid[y][x]);
-    }
+  for (let i = 0; i < offsets.length; i++) {
+    const [dx, dy] = offsets[i];
+    const x = wrapCoordX(cx + dx, gw);
+    const y = wrapCoordY(cy + dy, gh);
+    if (x < 0 || x >= gw || y < 0 || y >= gh) continue;
+    if (!isInsideSelection(x, y)) continue;
+    coords.push([x, y]);
+    vals.push(state.grid[y][x]);
   }
 
   if (coords.length < 2) return;
@@ -105,47 +75,49 @@ export function applyJumbleAt(cx, cy, brushSize = state.brushSize) {
  * @param {number} cx
  * @param {number} cy
  * @param {number} [brushSize=state.brushSize]
+ * @param {"square" | "circle" | "line" | string} [brushShape=state.brushShape]
  */
-export function applyBlurAt(cx, cy, brushSize = state.brushSize) {
+export function applyBlurAt(cx, cy, brushSize = state.brushSize, brushShape = state.brushShape || "square") {
   const { w: gw, h: gh } = getGridDims();
   const size = Math.max(1, Math.min(256, Math.round(Number(brushSize) || 1)));
-  const start = -Math.floor((size - 1) / 2);
-  const end = start + size - 1;
+  const offsets = getBrushShapeOffsets(size, brushShape);
 
-  const paletteEntries = buildPaletteColorEntries();
-  if (paletteEntries.length === 0) return;
+  const quantizer = buildPaletteQuantizer(state.paletteMap, parseColorToRgb, rgbToOklab, { withOklab: false });
+  if (quantizer.count === 0) return;
+  const rgbLookup = createPaletteColorLookup();
 
   const updates = [];
-  for (let dy = start; dy <= end; dy++) {
-    for (let dx = start; dx <= end; dx++) {
-      const x = wrapCoordX(cx + dx, gw);
-      const y = wrapCoordY(cy + dy, gh);
-      if (x < 0 || x >= gw || y < 0 || y >= gh) continue;
-      if (!isInsideSelection(x, y)) continue;
-      if (state.grid[y][x] === 0) continue;
+  for (let i = 0; i < offsets.length; i++) {
+    const [dx, dy] = offsets[i];
+    const x = wrapCoordX(cx + dx, gw);
+    const y = wrapCoordY(cy + dy, gh);
+    if (x < 0 || x >= gw || y < 0 || y >= gh) continue;
+    if (!isInsideSelection(x, y)) continue;
+    if (state.grid[y][x] === 0) continue;
 
-      let sumR = 0, sumG = 0, sumB = 0, weightSum = 0;
-      for (let ny = -1; ny <= 1; ny++) {
-        for (let nx = -1; nx <= 1; nx++) {
-          const sx = x + nx;
-          const sy = y + ny;
-          if (sx < 0 || sx >= gw || sy < 0 || sy >= gh) continue;
-          const sIdx = state.grid[sy][sx];
-          if (!sIdx) continue;
-          const sRgb = parseColorToRgb(state.paletteMap[sIdx]);
-          if (!sRgb) continue;
-          const w = nx === 0 && ny === 0 ? 2 : 1;
-          sumR += sRgb[0] * w;
-          sumG += sRgb[1] * w;
-          sumB += sRgb[2] * w;
-          weightSum += w;
-        }
+    let sumR = 0, sumG = 0, sumB = 0, weightSum = 0;
+    for (let ny = -1; ny <= 1; ny++) {
+      const sy = y + ny;
+      if (sy < 0 || sy >= gh) continue;
+      const sRow = state.grid[sy];
+      for (let nx = -1; nx <= 1; nx++) {
+        const sx = x + nx;
+        if (sx < 0 || sx >= gw) continue;
+        const sIdx = sRow[sx];
+        if (!sIdx) continue;
+        const sRgb = rgbLookup.get(sIdx);
+        if (!sRgb) continue;
+        const w = nx === 0 && ny === 0 ? 2 : 1;
+        sumR += sRgb[0] * w;
+        sumG += sRgb[1] * w;
+        sumB += sRgb[2] * w;
+        weightSum += w;
       }
-
-      if (weightSum === 0) continue;
-      const bestIdx = findNearestPaletteEntry(sumR / weightSum, sumG / weightSum, sumB / weightSum, paletteEntries);
-      updates.push([x, y, bestIdx]);
     }
+
+    if (weightSum === 0) continue;
+    const bestIdx = findNearestPaletteIndex(quantizer, sumR / weightSum, sumG / weightSum, sumB / weightSum, { useOklab: false });
+    updates.push([x, y, bestIdx]);
   }
 
   for (const [x, y, idx] of updates) {
@@ -161,56 +133,57 @@ export function applyBlurAt(cx, cy, brushSize = state.brushSize) {
  * @param {number} cy
  * @param {number} [brushSize=state.brushSize]
  * @param {"monochrome"|"rgb"|"grayscale"} [mode=state.noiseBrushMode]
+ * @param {"square" | "circle" | "line" | string} [brushShape=state.brushShape]
  */
 export function applyNoiseAt(
   cx,
   cy,
   brushSize = state.brushSize,
   mode = state.noiseBrushMode || "monochrome",
+  brushShape = state.brushShape || "square",
 ) {
   const { w: gw, h: gh } = getGridDims();
   const size = Math.max(1, Math.min(256, Math.round(Number(brushSize) || 1)));
-  const start = -Math.floor((size - 1) / 2);
-  const end = start + size - 1;
-  const entries = buildPaletteColorEntries({ withOklab: true });
-  if (!entries.length) return;
+  const offsets = getBrushShapeOffsets(size, brushShape);
+  const quantizer = buildPaletteQuantizer(state.paletteMap, parseColorToRgb, rgbToOklab, { withOklab: true });
+  if (quantizer.count === 0) return;
+  const rgbLookup = createPaletteColorLookup();
 
   const updates = [];
   const randomDelta = () => (Math.random() < 0.5 ? -1 : 1) * (28 + Math.random() * 64);
 
-  for (let dy = start; dy <= end; dy++) {
-    for (let dx = start; dx <= end; dx++) {
-      const x = wrapCoordX(cx + dx, gw);
-      const y = wrapCoordY(cy + dy, gh);
-      if (x < 0 || x >= gw || y < 0 || y >= gh) continue;
-      if (!isInsideSelection(x, y)) continue;
-      const curIdx = state.grid[y][x];
-      if (!curIdx) continue;
-      const rgb = parseColorToRgb(state.paletteMap[curIdx]);
-      if (!rgb) continue;
-      if (Math.random() > 0.55) continue;
+  for (let i = 0; i < offsets.length; i++) {
+    const [dx, dy] = offsets[i];
+    const x = wrapCoordX(cx + dx, gw);
+    const y = wrapCoordY(cy + dy, gh);
+    if (x < 0 || x >= gw || y < 0 || y >= gh) continue;
+    if (!isInsideSelection(x, y)) continue;
+    const curIdx = state.grid[y][x];
+    if (!curIdx) continue;
+    const rgb = rgbLookup.get(curIdx);
+    if (!rgb) continue;
+    if (Math.random() > 0.55) continue;
 
-      let nr;
-      let ng;
-      let nb;
-      if (mode === "grayscale") {
-        const luma = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
-        const gray = Math.max(0, Math.min(255, luma + randomDelta()));
-        nr = gray;
-        ng = gray;
-        nb = gray;
-      } else if (mode === "rgb") {
-        nr = Math.max(0, Math.min(255, rgb[0] + randomDelta()));
-        ng = Math.max(0, Math.min(255, rgb[1] + randomDelta()));
-        nb = Math.max(0, Math.min(255, rgb[2] + randomDelta()));
-      } else {
-        const delta = randomDelta();
-        nr = Math.max(0, Math.min(255, rgb[0] + delta));
-        ng = Math.max(0, Math.min(255, rgb[1] + delta));
-        nb = Math.max(0, Math.min(255, rgb[2] + delta));
-      }
-      updates.push([x, y, findNearestPaletteEntry(nr, ng, nb, entries, { useOklab: true })]);
+    let nr;
+    let ng;
+    let nb;
+    if (mode === "grayscale") {
+      const luma = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+      const gray = Math.max(0, Math.min(255, luma + randomDelta()));
+      nr = gray;
+      ng = gray;
+      nb = gray;
+    } else if (mode === "rgb") {
+      nr = Math.max(0, Math.min(255, rgb[0] + randomDelta()));
+      ng = Math.max(0, Math.min(255, rgb[1] + randomDelta()));
+      nb = Math.max(0, Math.min(255, rgb[2] + randomDelta()));
+    } else {
+      const delta = randomDelta();
+      nr = Math.max(0, Math.min(255, rgb[0] + delta));
+      ng = Math.max(0, Math.min(255, rgb[1] + delta));
+      nb = Math.max(0, Math.min(255, rgb[2] + delta));
     }
+    updates.push([x, y, findNearestPaletteIndex(quantizer, nr, ng, nb, { useOklab: true })]);
   }
 
   for (const [x, y, idx] of updates) {
@@ -227,20 +200,23 @@ export function applyNoiseAt(
  */
 export function applyNoiseToRegion({ intensity = 25, paintedOnly = true, monochrome = true, grayscale = false, seed = 1 } = {}) {
   const { w: gw, h: gh } = getGridDims();
-  const entries = buildPaletteColorEntries({ withOklab: true });
-  if (!entries.length) return false;
+  const quantizer = buildPaletteQuantizer(state.paletteMap, parseColorToRgb, rgbToOklab, { withOklab: true });
+  if (quantizer.count === 0) return false;
+  const rgbLookup = createPaletteColorLookup();
+  const hasSel = Boolean(state.selection);
 
   const rand = createMulberry32(seed);
   const strength = Math.max(0.05, Math.min(1, (Number(intensity) || 25) / 100)) * 96;
-  const fallbackRgb = parseColorToRgb(state.paletteMap[state.currentColorIndex]) || [128, 128, 128];
+  const fallbackRgb = rgbLookup.get(state.currentColorIndex) || [128, 128, 128];
   let changed = false;
 
   for (let y = 0; y < gh; y++) {
+    const row = state.grid[y];
     for (let x = 0; x < gw; x++) {
-      if (!isInsideSelection(x, y)) continue;
-      const curIdx = state.grid[y][x];
+      if (hasSel && !isInsideSelection(x, y)) continue;
+      const curIdx = row[x];
       if (paintedOnly && !curIdx) continue;
-      const baseRgb = curIdx ? parseColorToRgb(state.paletteMap[curIdx]) || fallbackRgb : fallbackRgb;
+      const baseRgb = curIdx ? rgbLookup.get(curIdx) || fallbackRgb : fallbackRgb;
       const dR = (rand() * 2 - 1) * strength;
       let nr, ng, nb;
       if (grayscale) {
@@ -256,9 +232,9 @@ export function applyNoiseToRegion({ intensity = 25, paintedOnly = true, monochr
         ng = Math.max(0, Math.min(255, baseRgb[1] + dG));
         nb = Math.max(0, Math.min(255, baseRgb[2] + dB));
       }
-      const nextIdx = findNearestPaletteEntry(nr, ng, nb, entries, { useOklab: true });
+      const nextIdx = findNearestPaletteIndex(quantizer, nr, ng, nb, { useOklab: true });
       if (nextIdx !== curIdx) {
-        state.grid[y][x] = nextIdx;
+        row[x] = nextIdx;
         changed = true;
       }
     }
@@ -313,8 +289,8 @@ function hslToRgb(h, s, l) {
 export function applyHslToRegion({ hueShift = 0, satShift = 0, lightShift = 0, snapToPalette = true } = {}) {
   if (hueShift === 0 && satShift === 0 && lightShift === 0) return false;
   const { w: gw, h: gh } = getGridDims();
-  const entries = snapToPalette ? buildPaletteColorEntries({ withOklab: true }) : [];
-  if (snapToPalette && entries.length === 0) return false;
+  const quantizer = snapToPalette ? buildPaletteQuantizer(state.paletteMap, parseColorToRgb, rgbToOklab, { withOklab: true }) : null;
+  if (snapToPalette && quantizer.count === 0) return false;
 
   const existingByHex = new Map();
   let maxIdx = 39;
@@ -352,7 +328,7 @@ export function applyHslToRegion({ hueShift = 0, satShift = 0, lightShift = 0, s
           const [nr, ng, nb] = hslToRgb(nh, ns, nl);
 
           if (snapToPalette) {
-            nextIdx = findNearestPaletteEntry(nr, ng, nb, entries, { useOklab: true });
+            nextIdx = findNearestPaletteIndex(quantizer, nr, ng, nb, { useOklab: true });
           } else {
             const hex = toHex(nr, ng, nb);
             nextIdx = existingByHex.get(hex);

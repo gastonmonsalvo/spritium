@@ -73,6 +73,20 @@ function traceMaskVerticalEdges(ctx, cellSize, x, y, w, h, mask) {
   }
 }
 
+const maskEdgePathCache = new WeakMap();
+
+function getCachedMaskEdgePath(cellSize, x, y, w, h, mask) {
+  let cached = maskEdgePathCache.get(mask);
+  if (cached && cached.cellSize === cellSize && cached.x === x && cached.y === y && cached.w === w && cached.h === h) {
+    return cached.path;
+  }
+  const path = new Path2D();
+  traceMaskHorizontalEdges(path, cellSize, x, y, w, h, mask);
+  traceMaskVerticalEdges(path, cellSize, x, y, w, h, mask);
+  maskEdgePathCache.set(mask, { cellSize, x, y, w, h, path });
+  return path;
+}
+
 /**
  * Dibuja el borde animado (Marching Ants) de la selección activa.
  * @param {CanvasRenderingContext2D} ctx
@@ -86,17 +100,27 @@ export function drawSelectionOverlay(ctx, cellSize, dashOffset = 0) {
 
   if (mask) {
     drawMaskFillSpans(ctx, cellSize, x, y, w, h, mask);
-    ctx.beginPath();
-    traceMaskHorizontalEdges(ctx, cellSize, x, y, w, h, mask);
-    traceMaskVerticalEdges(ctx, cellSize, x, y, w, h, mask);
     ctx.lineWidth = 1.5;
     ctx.setLineDash([4, 4]);
-    ctx.lineDashOffset = -dashOffset;
-    ctx.strokeStyle = "#ffffff";
-    ctx.stroke();
-    ctx.lineDashOffset = -dashOffset + 4;
-    ctx.strokeStyle = "#09090b";
-    ctx.stroke();
+    if (typeof Path2D !== "undefined") {
+      const edgePath = getCachedMaskEdgePath(cellSize, x, y, w, h, mask);
+      ctx.lineDashOffset = -dashOffset;
+      ctx.strokeStyle = "#ffffff";
+      ctx.stroke(edgePath);
+      ctx.lineDashOffset = -dashOffset + 4;
+      ctx.strokeStyle = "#09090b";
+      ctx.stroke(edgePath);
+    } else {
+      ctx.beginPath();
+      traceMaskHorizontalEdges(ctx, cellSize, x, y, w, h, mask);
+      traceMaskVerticalEdges(ctx, cellSize, x, y, w, h, mask);
+      ctx.lineDashOffset = -dashOffset;
+      ctx.strokeStyle = "#ffffff";
+      ctx.stroke();
+      ctx.lineDashOffset = -dashOffset + 4;
+      ctx.strokeStyle = "#09090b";
+      ctx.stroke();
+    }
     ctx.restore();
     return;
   }

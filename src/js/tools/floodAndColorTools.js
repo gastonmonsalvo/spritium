@@ -36,24 +36,21 @@ function floodFillSingle(startX, startY, newColor, w, h, hasSelection) {
       const ny1 = wrapCoordY(y + 1, h);
       const ny2 = wrapCoordY(y - 1, h);
 
-      const candidates = [
-        nx1, y,
-        nx2, y,
-        x, ny1,
-        x, ny2,
-      ];
-      for (let i = 0; i < 8; i += 2) {
-        const cx = candidates[i];
-        const cy = candidates[i + 1];
-        if (cx < 0 || cx >= w || cy < 0 || cy >= h) continue;
-        if (hasSelection && !isInsideSelection(cx, cy)) continue;
-        const flat = cy * w + cx;
-        if (!visited[flat] && state.grid[cy][cx] === baseColor) {
-          visited[flat] = 1;
-          qx[tail] = cx;
-          qy[tail] = cy;
-          tail++;
-        }
+      if (nx1 >= 0 && nx1 < w && (!hasSelection || isInsideSelection(nx1, y))) {
+        const f = y * w + nx1;
+        if (!visited[f] && state.grid[y][nx1] === baseColor) { visited[f] = 1; qx[tail] = nx1; qy[tail] = y; tail++; }
+      }
+      if (nx2 >= 0 && nx2 < w && (!hasSelection || isInsideSelection(nx2, y))) {
+        const f = y * w + nx2;
+        if (!visited[f] && state.grid[y][nx2] === baseColor) { visited[f] = 1; qx[tail] = nx2; qy[tail] = y; tail++; }
+      }
+      if (ny1 >= 0 && ny1 < h && (!hasSelection || isInsideSelection(x, ny1))) {
+        const f = ny1 * w + x;
+        if (!visited[f] && state.grid[ny1][x] === baseColor) { visited[f] = 1; qx[tail] = x; qy[tail] = ny1; tail++; }
+      }
+      if (ny2 >= 0 && ny2 < h && (!hasSelection || isInsideSelection(x, ny2))) {
+        const f = ny2 * w + x;
+        if (!visited[f] && state.grid[ny2][x] === baseColor) { visited[f] = 1; qx[tail] = x; qy[tail] = ny2; tail++; }
       }
     }
     return;

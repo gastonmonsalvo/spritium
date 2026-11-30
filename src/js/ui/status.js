@@ -6,20 +6,35 @@
 import { state, subscribe, jumpToHistoryAction } from "../core/state.js";
 import { recordCapturedError } from "../core/flightRecorder.js";
 import { i18n } from "../i18n/I18nService.js";
-
-const MAX_LOG_HISTORY = 200;
+import {
+  DEFAULT_DOC_LOG_BUCKET,
+  createLogStore,
+  normalizeDocId,
+  getDocLogs,
+  pushDocLogEntry,
+  pruneExpiredPixelLogs,
+  clearDocLogs,
+  deleteDocLogs,
+  renameDocLogs,
+  switchActiveDocLogs,
+  computeTimelineStatus,
+  filterVisibleLogs,
+} from "./logHistoryCore.js";
 
 const PIXEL_MSG_REGEX =
   /^(deshacer|rehacer|undo|redo)|p[ií]xel|trazo|stroke|contorno|outline|erosi[oó]n|erod|rotad|rotat|invertid|flip|pegad|past|cortad|cut|borrad|eras|limpi|clear|transformaci[oó]n|transform|relleno|fill|centrado|center/i;
 
-const logHistory = [];
-let nextLogId = 1;
+const logStore = createLogStore();
 let pendingDirtyEntry = null;
 let pendingDirtyAt = 0;
 let latestStatusMeta = null;
 let isLogHistoryOpen = false;
 let showUiLogs = true;
 let initialized = false;
+
+function getActiveDocId() {
+  return normalizeDocId(state.activeDocId);
+}
 
 function formatTime(date = new Date()) {
   const hh = String(date.getHours()).padStart(2, "0");
@@ -64,36 +79,24 @@ function resolveLogMessage(item) {
 }
 
 function pushLogEntry(message, category = "ui", actionId = null, meta = null) {
-  const cleanMsg = String(message || "").trim();
-  if (!cleanMsg && !meta) return null;
-
-  const entry = {
-    id: nextLogId++,
-    message: cleanMsg,
+  const entry = pushDocLogEntry(logStore, getActiveDocId(), {
+    message,
     category,
     time: formatTime(),
     actionId,
     meta,
-  };
-
-  logHistory.unshift(entry);
-  if (logHistory.length > MAX_LOG_HISTORY) {
-    logHistory.length = MAX_LOG_HISTORY;
-  }
+  });
+  if (!entry) return null;
   renderLogHistory();
   return entry;
 }
 
 function getTimelineStatus(actionId) {
-  if (typeof actionId !== "number") return "none";
-  if (state.currentHistoryActionId === actionId) return "current";
-  if (state.undoStack.some((s) => s.actionId === actionId)) return "past";
-  if (state.redoStack.some((s) => s.actionId === actionId)) return "future";
-  return "expired";
+  return computeTimelineStatus(actionId, state);
 }
 
 function getVisibleLogEntries() {
-  return showUiLogs ? logHistory : logHistory.filter((item) => item.category !== "ui");
+  return filterVisibleLogs(getDocLogs(logStore, getActiveDocId()), showUiLogs);
 }
 
 function renderLogHistory() {
@@ -219,18 +222,15 @@ export function initLogHistory() {
   initialized = true;
 
   subscribe("dirty", () => {
+    const docId = getActiveDocId();
     // Limpiar pasos futuros que quedaron invalidados tras ramificar desde un undo
-    for (let i = logHistory.length - 1; i >= 0; i--) {
-      const it = logHistory[i];
-      if (it.category === "pixel" && typeof it.actionId === "number" && getTimelineStatus(it.actionId) === "expired") {
-        logHistory.splice(i, 1);
-      }
-    }
+    pruneExpiredPixelLogs(logStore, docId, getTimelineStatus);
+    const bucket = getDocLogs(logStore, docId);
     // Asegurar entrada base para poder volver al estado inicial (actionId = 0) si sigue en undoStack
-    if (!logHistory.some((it) => it.actionId === 0) && state.undoStack.some((s) => s.actionId === 0)) {
+    if (!bucket.some((it) => it.actionId === 0) && state.undoStack.some((s) => s.actionId === 0)) {
       const baseMeta = { type: "i18n", key: "logs.initial_state" };
-      logHistory.push({
-        id: nextLogId++,
+      bucket.push({
+        id: logStore.nextLogId++,
         message: resolveLogMessage({ meta: baseMeta }),
         category: "pixel",
         time: formatTime(),
@@ -247,6 +247,20 @@ export function initLogHistory() {
     );
     pendingDirtyEntry = entry;
     pendingDirtyAt = Date.now();
+  });
+
+  subscribe("doc:changed", ({ docId, reason } = {}) => {
+    pendingDirtyEntry = null;
+    latestStatusMeta = null;
+    if (reason === "init" && docId) {
+      renameDocLogs(logStore, DEFAULT_DOC_LOG_BUCKET, docId);
+    }
+    switchActiveDocLogs(logStore, docId || getActiveDocId());
+    renderLogHistory();
+  });
+
+  subscribe("doc:closed", ({ docId } = {}) => {
+    if (docId) deleteDocLogs(logStore, docId);
   });
 
   subscribe("history", () => {
@@ -325,7 +339,7 @@ export function toggleUiLogs(event) {
  */
 export function clearLogHistory(event) {
   event?.stopPropagation?.();
-  logHistory.length = 0;
+  clearDocLogs(logStore, getActiveDocId());
   pendingDirtyEntry = null;
   renderLogHistory();
 }

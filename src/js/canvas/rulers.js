@@ -9,6 +9,8 @@ import { getVisibleSymmetryAxesFlags } from "./symmetryDragCore.js";
 
 export { getTickStep, resolveRulerSteps, computeRulerMetrics } from "./rulersCore.js";
 
+let lastRulerSig = "";
+
 /**
  * Dibuja las reglas superior e izquierda alineadas con el tamaño visual actual del canvas.
  */
@@ -22,7 +24,10 @@ export function renderRulers() {
   if (wrapper) {
     wrapper.classList.toggle("no-rulers", !state.showRulers);
   }
-  if (!state.showRulers) return;
+  if (!state.showRulers) {
+    lastRulerSig = "hidden";
+    return;
+  }
 
   const { w, h } = getGridDims();
   const {
@@ -61,10 +66,20 @@ export function renderRulers() {
   leftCanvas.style.width = `${thickness}px`;
   leftCanvas.style.height = `${displayH}px`;
 
-  const tCtx = topCanvas.getContext("2d");
-  const lCtx = leftCanvas.getContext("2d");
   const isLight = document.body?.classList.contains("theme-light");
   const isWin98 = document.body?.classList.contains("theme-win98");
+  const guidesSig = Array.isArray(state.rulerGuides) && state.rulerGuides.length
+    ? state.rulerGuides.map((g) => `${g.axis}:${g.pos}`).join(",")
+    : "";
+  const symSig = isSymmetryActive()
+    ? `${state.mirrorH ? 1 : 0}${state.mirrorV ? 1 : 0}${state.mirrorRadial90 ? 1 : 0}${state.mirrorRadial45 ? 1 : 0}:${state.symAxisX ?? ""}:${state.symAxisY ?? ""}`
+    : "";
+  const sig = `${displayW}x${displayH}:${state.zoom || 1}:${state.tiledMode || "none"}:${isLight ? 1 : 0}${isWin98 ? 1 : 0}:${state.cursorPos?.x ?? ""},${state.cursorPos?.y ?? ""}:${guidesSig}:${symSig}:${state.customGrid?.enabled ? `${state.customGrid.w}x${state.customGrid.h}` : ""}`;
+  if (sig === lastRulerSig) return;
+  lastRulerSig = sig;
+
+  const tCtx = topCanvas.getContext("2d");
+  const lCtx = leftCanvas.getContext("2d");
   const bg = isWin98 ? "#c0c0c0" : isLight ? "#E8DFCF" : "#18181B";
   const tickColor = isWin98 ? "#808080" : isLight ? "#A5947B" : "#52525B";
   const labelColor = isWin98 ? "#000000" : isLight ? "#574A3B" : "#8E8E98";

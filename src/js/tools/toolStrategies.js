@@ -4,6 +4,7 @@
 
 import { state, pushLayerState, cloneGrid, getGridDims, isSymmetryActive, getSymmetryPoints } from "../core/state.js";
 import { renderAll, zoomAtClientPoint } from "../canvas/canvas.js";
+import { getBrushShapeOffsets } from "./customBrushCore.js";
 import {
   applyToolAt,
   pickColorAt,
@@ -113,6 +114,7 @@ const strokeStrategy = (() => {
     },
     onMove({ x, y, button }) {
       if (state.currentTool === "bucket") return;
+      if (lastPt && lastPt.x === x && lastPt.y === y) return;
       if (ppBaseGrid && ppPoints.length > 0 && button === 0) {
         if (!appendInterpolated(x, y)) return;
         const cleanPts = filterPixelPerfectPoints(ppPoints);
@@ -169,20 +171,18 @@ const shadingStrategy = (() => {
   const shadeStampAt = (cx, cy, button) => {
     const { w: gw, h: gh } = getGridDims();
     const size = Math.max(1, Math.min(256, Math.round(Number(state.brushSize) || 1)));
-    const start = -Math.floor((size - 1) / 2);
-    const end = start + size - 1;
+    const offsets = getBrushShapeOffsets(size, state.brushShape || "square");
     const dir = button === 2 ? -1 : 1;
     const sym = isSymmetryActive();
     let changed = false;
 
-    for (let dy = start; dy <= end; dy++) {
-      for (let dx = start; dx <= end; dx++) {
-        const bx = cx + dx;
-        const by = cy + dy;
-        const pts = sym ? getSymmetryPoints(bx, by, gw, gh) : [[bx, by]];
-        for (const [sx, sy] of pts) {
-          if (shadeCell(sx, sy, dir, gw, gh)) changed = true;
-        }
+    for (let i = 0; i < offsets.length; i++) {
+      const [dx, dy] = offsets[i];
+      const bx = cx + dx;
+      const by = cy + dy;
+      const pts = sym ? getSymmetryPoints(bx, by, gw, gh) : [[bx, by]];
+      for (const [sx, sy] of pts) {
+        if (shadeCell(sx, sy, dir, gw, gh)) changed = true;
       }
     }
     if (changed) state.isDirtySinceImport = true;

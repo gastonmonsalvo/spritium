@@ -13,47 +13,51 @@ export const BUILTIN_BRUSH_PATTERNS = [
 
 export const VALID_BRUSH_SHAPES = Object.freeze(["square", "circle", "line"]);
 
+const BRUSH_SHAPE_OFFSETS_CACHE = new Map();
+const SINGLE_PIXEL_OFFSET = Object.freeze([Object.freeze([0, 0])]);
+
 /**
  * Calcula los offsets `[dx, dy]` de la punta del pincel estándar según tamaño y forma (`square`, `circle`, `line`).
+ * El resultado se memoiza e inmuta para evitar reasignaciones en el loop caliente de dibujo y filtros.
  * @param {number} brushSize
  * @param {"square" | "circle" | "line" | string} [brushShape="square"]
- * @returns {Array<[number, number]>}
+ * @returns {ReadonlyArray<readonly [number, number]>}
  */
 export function getBrushShapeOffsets(brushSize, brushShape = "square") {
   const size = Math.max(1, Math.min(256, Math.round(Number(brushSize) || 1)));
-  if (size <= 1) return [[0, 0]];
+  if (size <= 1) return SINGLE_PIXEL_OFFSET;
+  const shape = brushShape === "line" ? "line" : brushShape === "circle" ? "circle" : "square";
+  const cacheKey = `${size}:${shape}`;
+  const cached = BRUSH_SHAPE_OFFSETS_CACHE.get(cacheKey);
+  if (cached) return cached;
+
   const start = -Math.floor((size - 1) / 2);
   const end = start + size - 1;
+  /** @type {Array<readonly [number, number]>} */
+  const out = [];
 
-  if (brushShape === "line") {
-    /** @type {Array<[number, number]>} */
-    const out = [];
-    for (let dx = start; dx <= end; dx++) out.push([dx, 0]);
-    return out;
-  }
-
-  if (brushShape === "circle" && size >= 3) {
+  if (shape === "line") {
+    for (let dx = start; dx <= end; dx++) out.push(Object.freeze([dx, 0]));
+  } else if (shape === "circle" && size >= 3) {
     const c = (start + end) / 2;
     const r = size / 2 - 0.22;
     const rSq = r * r;
-    /** @type {Array<[number, number]>} */
-    const out = [];
     for (let dy = start; dy <= end; dy++) {
       for (let dx = start; dx <= end; dx++) {
         if ((dx - c) * (dx - c) + (dy - c) * (dy - c) <= rSq) {
-          out.push([dx, dy]);
+          out.push(Object.freeze([dx, dy]));
         }
       }
     }
-    return out;
+  } else {
+    for (let dy = start; dy <= end; dy++) {
+      for (let dx = start; dx <= end; dx++) out.push(Object.freeze([dx, dy]));
+    }
   }
 
-  /** @type {Array<[number, number]>} */
-  const out = [];
-  for (let dy = start; dy <= end; dy++) {
-    for (let dx = start; dx <= end; dx++) out.push([dx, dy]);
-  }
-  return out;
+  const frozen = Object.freeze(out);
+  BRUSH_SHAPE_OFFSETS_CACHE.set(cacheKey, frozen);
+  return frozen;
 }
 
 /**

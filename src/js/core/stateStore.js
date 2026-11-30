@@ -168,6 +168,7 @@ export const state = {
   redoStack: [],
   maxHistory: 200,
   currentHistoryActionId: 0,
+  activeDocId: null,
 
   selection: null,
   floatingSelection: null, // { bgGrid, bgOutOfBounds, patch, w, h, mask, curX, curY }

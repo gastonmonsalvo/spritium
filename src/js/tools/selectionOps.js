@@ -207,17 +207,27 @@ export function magicSelectAt(startX, startY, { tolerance = 0, contiguous = true
 
   const targetRgb = targetIdx === 0 ? null : parseColorToRgb(state.paletteMap[targetIdx]);
   const tolSq = (tolerance * 2.2) ** 2;
-
-  const matches = (idx) => {
-    if (idx === targetIdx) return true;
-    if (tolerance <= 0 || idx === 0 || targetIdx === 0) return false;
-    const rgb = parseColorToRgb(state.paletteMap[idx]);
-    if (!rgb || !targetRgb) return false;
-    const dr = rgb[0] - targetRgb[0];
-    const dg = rgb[1] - targetRgb[1];
-    const db = rgb[2] - targetRgb[2];
-    return dr * dr + dg * dg + db * db <= tolSq;
-  };
+  let maxPalIdx = targetIdx;
+  const palEntries = Object.entries(state.paletteMap || {});
+  for (let i = 0; i < palEntries.length; i++) {
+    const idx = Number(palEntries[i][0]);
+    if (idx > maxPalIdx && Number.isFinite(idx)) maxPalIdx = idx;
+  }
+  const matchLut = new Uint8Array(maxPalIdx + 1);
+  matchLut[targetIdx] = 1;
+  if (tolerance > 0 && targetIdx !== 0 && targetRgb) {
+    for (let i = 0; i < palEntries.length; i++) {
+      const idx = Number(palEntries[i][0]);
+      if (idx <= 0 || idx === targetIdx) continue;
+      const rgb = parseColorToRgb(palEntries[i][1]);
+      if (!rgb) continue;
+      const dr = rgb[0] - targetRgb[0];
+      const dg = rgb[1] - targetRgb[1];
+      const db = rgb[2] - targetRgb[2];
+      if (dr * dr + dg * dg + db * db <= tolSq) matchLut[idx] = 1;
+    }
+  }
+  const lutLen = matchLut.length;
 
   const selected = new Uint8Array(gw * gh);
   let minX = gw, maxX = -1, minY = gh, maxY = -1;
@@ -231,23 +241,79 @@ export function magicSelectAt(startX, startY, { tolerance = 0, contiguous = true
   };
 
   if (contiguous) {
+    const startIdx = state.grid[sy][sx];
+    if (startIdx >= lutLen || !matchLut[startIdx]) return false;
     const visited = new Uint8Array(gw * gh);
-    const queue = [[sx, sy]];
+    const qx = new Int32Array(gw * gh);
+    const qy = new Int32Array(gw * gh);
     let head = 0;
-    while (head < queue.length) {
-      const [cx, cy] = queue[head++];
-      if (cx < 0 || cx >= gw || cy < 0 || cy >= gh) continue;
-      const flat = cy * gw + cx;
-      if (visited[flat]) continue;
-      visited[flat] = 1;
-      if (!matches(state.grid[cy][cx])) continue;
+    let tail = 0;
+    qx[tail] = sx;
+    qy[tail] = sy;
+    tail++;
+    visited[sy * gw + sx] = 1;
+
+    while (head < tail) {
+      const cx = qx[head];
+      const cy = qy[head];
+      head++;
       mark(cx, cy);
-      queue.push([cx + 1, cy], [cx - 1, cy], [cx, cy + 1], [cx, cy - 1]);
+
+      if (cx + 1 < gw) {
+        const flat = cy * gw + (cx + 1);
+        if (!visited[flat]) {
+          const nIdx = state.grid[cy][cx + 1];
+          if (nIdx < lutLen && matchLut[nIdx]) {
+            visited[flat] = 1;
+            qx[tail] = cx + 1;
+            qy[tail] = cy;
+            tail++;
+          }
+        }
+      }
+      if (cx - 1 >= 0) {
+        const flat = cy * gw + (cx - 1);
+        if (!visited[flat]) {
+          const nIdx = state.grid[cy][cx - 1];
+          if (nIdx < lutLen && matchLut[nIdx]) {
+            visited[flat] = 1;
+            qx[tail] = cx - 1;
+            qy[tail] = cy;
+            tail++;
+          }
+        }
+      }
+      if (cy + 1 < gh) {
+        const flat = (cy + 1) * gw + cx;
+        if (!visited[flat]) {
+          const nIdx = state.grid[cy + 1][cx];
+          if (nIdx < lutLen && matchLut[nIdx]) {
+            visited[flat] = 1;
+            qx[tail] = cx;
+            qy[tail] = cy + 1;
+            tail++;
+          }
+        }
+      }
+      if (cy - 1 >= 0) {
+        const flat = (cy - 1) * gw + cx;
+        if (!visited[flat]) {
+          const nIdx = state.grid[cy - 1][cx];
+          if (nIdx < lutLen && matchLut[nIdx]) {
+            visited[flat] = 1;
+            qx[tail] = cx;
+            qy[tail] = cy - 1;
+            tail++;
+          }
+        }
+      }
     }
   } else {
     for (let y = 0; y < gh; y++) {
+      const row = state.grid[y];
       for (let x = 0; x < gw; x++) {
-        if (matches(state.grid[y][x])) mark(x, y);
+        const idx = row[x];
+        if (idx < lutLen && matchLut[idx]) mark(x, y);
       }
     }
   }

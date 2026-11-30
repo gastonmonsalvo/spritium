@@ -1,14 +1,5 @@
 /* --- ACCIONES Y LISTA DE PINCELES PERSONALIZADOS --- */
 
-#modulePreview.preview-minimized {
-  height: auto;
-  resize: none;
-}
-
-#modulePreview.preview-minimized .preview-box {
-  display: none;
-}
-
 input,
 select {
   min-width: 0;
@@ -99,14 +90,17 @@ select {
 
 .dock-module.module-floating .preview-box {
   flex: 1;
+  min-width: 0;
+  min-height: 0;
   justify-content: center;
   padding: 6px;
+  overflow: hidden;
+  container-type: size;
 }
 
 .dock-module.module-floating #previewCanvas {
-  width: min(100%, 160px);
-  height: auto;
-  aspect-ratio: 1;
+  width: min(100cqw, calc(100cqh * var(--preview-ar, 1)));
+  height: min(100cqh, calc(100cqw / var(--preview-ar, 1)));
 }
 
 .tool-icon-btn {

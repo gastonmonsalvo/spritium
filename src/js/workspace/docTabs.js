@@ -75,6 +75,8 @@ export function initDocTabs() {
       ...captureRuntimeExtras(),
     });
     activeTabId = id;
+    state.activeDocId = id;
+    notify("doc:changed", { docId: id, prevDocId: null, reason: "init" });
   }
   renderDocTabsUI();
 }
@@ -92,21 +94,32 @@ export function openNewDocTab(name = "nuevo_proyecto") {
     tabs[0].gridHeight = state.gridHeight || state.gridSize;
     tabs[0].dirty = false;
     tabs[0].fileHandle = null;
+    tabs[0].currentHistoryActionId = 0;
+    tabs[0].rotSpriteSession = null;
     activeTabId = tabs[0].id;
+    state.activeDocId = tabs[0].id;
+    state.currentHistoryActionId = 0;
+    state.rotSpriteSession = null;
     if (typeof document !== "undefined") {
       const assetEl = document.getElementById("assetName");
       if (assetEl) assetEl.value = name;
     }
+    notify("doc:changed", { docId: tabs[0].id, prevDocId: tabs[0].id, reason: "replace" });
     renderDocTabsUI();
     return tabs[0].id;
   }
 
+  const prevDocId = activeTabId;
   saveActiveTabState();
   notify("tool:cancelPending");
   state.freeTransform = null;
   state.selection = null;
   state.lassoPreview = null;
   state.polygonPreview = null;
+  state.undoStack = [];
+  state.redoStack = [];
+  state.currentHistoryActionId = 0;
+  state.rotSpriteSession = null;
   updateToolOptionsUI();
 
   const id = nextTabId();
@@ -125,12 +138,16 @@ export function openNewDocTab(name = "nuevo_proyecto") {
     secondaryColorIndex: 0,
     undoStack: [],
     redoStack: [],
+    currentHistoryActionId: 0,
+    rotSpriteSession: null,
   });
   activeTabId = id;
+  state.activeDocId = id;
   if (typeof document !== "undefined") {
     const assetEl = document.getElementById("assetName");
     if (assetEl) assetEl.value = name;
   }
+  notify("doc:changed", { docId: id, prevDocId, reason: "new" });
   renderDocTabsUI();
   return id;
 }
@@ -165,6 +182,7 @@ export function switchToTab(tabId) {
   const target = tabs.find((t) => t.id === tabId);
   if (!target) return;
 
+  const prevDocId = activeTabId;
   saveActiveTabState();
   notify("tool:cancelPending");
   state.freeTransform = null;
@@ -174,6 +192,7 @@ export function switchToTab(tabId) {
   updateToolOptionsUI();
 
   activeTabId = tabId;
+  state.activeDocId = tabId;
   if (target.snapshot) {
     restoreProjectSnapshot(target.snapshot, `Pestaña: ${target.name}`, { recordHistory: false });
   }
@@ -186,6 +205,7 @@ export function switchToTab(tabId) {
   applyZoom(target.zoom || 1);
   highlightCurrentSwatch();
   notify("tilemap:render");
+  notify("doc:changed", { docId: tabId, prevDocId, reason: "switch" });
   renderDocTabsUI();
 }
 
@@ -222,6 +242,7 @@ function executeCloseDocTab(tabId) {
   }
 
   tabs.splice(plan.index, 1);
+  notify("doc:closed", { docId: tabId });
 
   if (plan.wasActive && plan.nextTabId) {
     activeTabId = null;
@@ -348,6 +369,9 @@ export function renameDocTabById(tabId, nextName) {
 function executeCloseTabBatch(closingSet, keepTabId) {
   const activeClosed = closingSet.has(activeTabId);
   tabs = tabs.filter((t) => !closingSet.has(t.id));
+  for (const closedId of closingSet) {
+    notify("doc:closed", { docId: closedId });
+  }
   if (activeClosed && keepTabId && tabs.some((t) => t.id === keepTabId)) {
     activeTabId = null;
     switchToTab(keepTabId);

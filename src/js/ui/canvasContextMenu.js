@@ -15,6 +15,7 @@ import {
   pasteClipboard,
   flipSelectionOrCanvas,
   rotate90SelectionOrCanvas,
+  rotate180SelectionOrCanvas,
 } from "../tools/transforms.js";
 import { setStatus, refreshIcons } from "./index.js";
 import { i18n } from "../i18n/I18nService.js";
@@ -206,6 +207,15 @@ export function openCanvasContextMenu(clientX, clientY) {
       action: () => {
         rotate90SelectionOrCanvas();
         setStatus({ key: "log.rotated_90_short" }, false, "pixel");
+      },
+    },
+    {
+      icon: "refresh-cw",
+      label: i18n.t("menu.canvas.rotate_180"),
+      disabled: locked,
+      action: () => {
+        rotate180SelectionOrCanvas();
+        setStatus({ key: "log.rotated_180" }, false, "pixel");
       },
     },
   ];

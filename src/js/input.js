@@ -4,7 +4,7 @@
  */
 
 import { state, getGridDims, isSymmetryActive, getSymmetryPivot } from "./core/state.js";
-import { renderAll, getGridCoordinates, getFloatGridCoordinates, zoomAtClientPoint, trackCanvasPointer } from "./canvas/canvas.js";
+import { renderAll, renderOverlaysOnly, invalidateCanvasRectCache, getGridCoordinates, getFloatGridCoordinates, zoomAtClientPoint, trackCanvasPointer } from "./canvas/canvas.js";
 import { createFreeTransformController, getFreeTransformCursor } from "./tools/freeTransform.js";
 import { renderRulers } from "./canvas/rulers.js";
 import { renderGridCoordsOverlay } from "./canvas/gridCoordsOverlay.js";
@@ -170,7 +170,7 @@ function handleHoverPreview(x, y, ptr) {
   } else {
     ptr.lastHoverTileKey = null;
   }
-  if (needsRender) renderAll();
+  if (needsRender) renderOverlaysOnly();
 }
 
 function handleCanvasMouseDown(e, canvas, ptr) {
@@ -288,7 +288,7 @@ function handleCanvasMouseMove(e, canvas, ptr) {
   const nextHoverTarget = symIntent?.hit ? symIntent.hit.target : null;
   if (state.symmetryHoverTarget !== nextHoverTarget) {
     state.symmetryHoverTarget = nextHoverTarget;
-    renderAll();
+    renderOverlaysOnly();
   }
   const toolCursor = altResizeCursor
     || (altGuideHover
@@ -400,13 +400,26 @@ export function setupMouseEvents(canvas) {
     canvasLongPressOrigin = null;
   };
 
+  let moveRafId = 0;
+  let pendingMoveSnapshot = null;
+  const cancelPendingMoveRaf = () => {
+    if (moveRafId && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(moveRafId);
+    }
+    moveRafId = 0;
+    pendingMoveSnapshot = null;
+  };
+  const canvasContainerEl = document.getElementById("canvasContainer");
+  canvasContainerEl?.addEventListener("scroll", invalidateCanvasRectCache, { passive: true });
+
   canvas.style.touchAction = "none";
   setupSpacePanAndContextGuards(canvas, ptr);
   canvas.addEventListener("pointerleave", () => {
+    cancelPendingMoveRaf();
     state.cursorPos = null; ptr.lastHoverTileKey = null; ptr.lastCursorCellKey = null;
     renderRulers();
     renderGridCoordsOverlay();
-    if (state.showPixelCursor || wantsRegionPreview() || state.layers?.[state.activeLayerIndex]?.type === "tilemap") renderAll();
+    if (state.showPixelCursor || wantsRegionPreview() || state.layers?.[state.activeLayerIndex]?.type === "tilemap") renderOverlaysOnly();
   });
   const handleCanvasWheelZoom = (e) => {
     const container = document.getElementById("canvasContainer");
@@ -454,6 +467,8 @@ export function setupMouseEvents(canvas) {
   });
   wheelTarget.addEventListener("pointerleave", () => trackCanvasPointer(null, null));
   canvas.addEventListener("pointerdown", (e) => {
+    cancelPendingMoveRaf();
+    invalidateCanvasRectCache();
     state.lastPointerType = e.pointerType || "mouse";
     if (e.pointerType === "touch" || e.pointerType === "pen") e.preventDefault();
     if (closeMobileDrawers()) return;
@@ -526,6 +541,28 @@ export function setupMouseEvents(canvas) {
       if (wasPinching) return;
     }
     if (pinchState) return;
+    if (typeof requestAnimationFrame === "function") {
+      pendingMoveSnapshot = {
+        clientX: e.clientX,
+        clientY: e.clientY,
+        pointerType: e.pointerType,
+        shiftKey: e.shiftKey,
+        altKey: e.altKey,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        buttons: e.buttons,
+        target: e.target,
+      };
+      if (!moveRafId) {
+        moveRafId = requestAnimationFrame(() => {
+          moveRafId = 0;
+          const snap = pendingMoveSnapshot;
+          pendingMoveSnapshot = null;
+          if (snap) handleCanvasMouseMove(snap, canvas, ptr);
+        });
+      }
+      return;
+    }
     handleCanvasMouseMove(e, canvas, ptr);
   });
   window.addEventListener("pointermove", (e) => {
