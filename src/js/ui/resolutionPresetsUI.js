@@ -158,6 +158,14 @@ export function toggleResolutionScaleInfo(boxId, btnId) {
   }
 }
 
+/**
+ * Valida los inputs numéricos de ancho/alto de resolución dentro de `[1, maxDim]` y muestra error en UI si falla.
+ * @param {string} wId
+ * @param {string} hId
+ * @param {string} errId
+ * @param {number} [maxDim=1024]
+ * @returns {{ ok: boolean, w: number, h: number }}
+ */
 export function validateResolutionInputs(wId, hId, errId, maxDim = 1024) {
   if (typeof document === "undefined") return { ok: true, w: 64, h: 64 };
   const wEl = /** @type {HTMLInputElement | null} */ (document.getElementById(wId));
@@ -182,6 +190,10 @@ export function validateResolutionInputs(wId, hId, errId, maxDim = 1024) {
   return { ok: true, w: Math.round(rawW), h: Math.round(rawH) };
 }
 
+/**
+ * Oculta el mensaje de error de validación de resolución asociado a `errId`.
+ * @param {string} errId
+ */
 export function clearResolutionError(errId) {
   if (typeof document === "undefined") return;
   const errEl = document.getElementById(errId);

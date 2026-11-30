@@ -323,6 +323,10 @@ export function syncPaletteViewUI() {
   });
 }
 
+/**
+ * Cambia el criterio de ordenamiento visual de la paleta (`default`, `hue`, `luminance`, `saturation`, `usage`) y persiste la preferencia.
+ * @param {"default" | "hue" | "luminance" | "saturation" | "usage"} mode
+ */
 export function setPaletteSortMode(mode) {
   const cfg = getPaletteViewCfg();
   cfg.sortMode = VALID_PALETTE_SORT_MODES.includes(mode) ? mode : "default";
@@ -333,6 +337,9 @@ export function setPaletteSortMode(mode) {
   renderCustomPaletteUI();
 }
 
+/**
+ * Alterna la dirección de ordenamiento de la paleta entre ascendente (`asc`) y descendente (`desc`).
+ */
 export function togglePaletteSortDir() {
   const cfg = getPaletteViewCfg();
   cfg.sortDir = cfg.sortDir === "desc" ? "asc" : "desc";
@@ -342,6 +349,9 @@ export function togglePaletteSortDir() {
   renderCustomPaletteUI();
 }
 
+/**
+ * Alterna el filtro que muestra únicamente los colores actualmente usados en el lienzo.
+ */
 export function togglePaletteOnlyUsed() {
   const cfg = getPaletteViewCfg();
   cfg.onlyUsed = !cfg.onlyUsed;
@@ -351,6 +361,10 @@ export function togglePaletteOnlyUsed() {
   renderCustomPaletteUI();
 }
 
+/**
+ * Cambia el tamaño visual de las muestras de paleta (`s`, `m`, `l`, `xl`) y guarda la preferencia.
+ * @param {"s" | "m" | "l" | "xl"} sizeKey
+ */
 export function setPaletteSwatchSize(sizeKey) {
   const cfg = getPaletteViewCfg();
   cfg.swatchSize = normalizeSwatchSizeKey(sizeKey);

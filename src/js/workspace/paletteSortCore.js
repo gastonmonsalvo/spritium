@@ -57,7 +57,7 @@ export function getColorOklchMetrics(hexColor) {
   const [L, a, b] = rgbToOklab(rgb[0], rgb[1], rgb[2]);
   const C = Math.hypot(a, b);
   const isNeutral = C < 0.025;
-  const H = isNeutral ? -1 : ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360;
+  const H = isNeutral ? 0 : ((Math.atan2(b, a) * 180) / Math.PI + 360) % 360;
   return { L, C, H, isNeutral };
 }
 
@@ -147,18 +147,16 @@ export function sortPaletteEntries(
   const filtered = onlyUsed ? enriched.filter((e) => e.usage > 0) : enriched;
 
   if (safeMode === "default") {
-    return (dir === "desc" ? [...filtered].reverse() : filtered).map(({ idx, hex, usage }) => ({
-      idx,
-      hex,
-      usage,
-    }));
+    return [...filtered]
+      .sort((a, b) => (a.idx - b.idx) * sign)
+      .map(({ idx, hex, usage }) => ({ idx, hex, usage }));
   }
 
   const sorted = [...filtered].sort((a, b) => {
     let cmp = 0;
     if (safeMode === "usage") {
       cmp = a.usage - b.usage;
-      if (cmp === 0) cmp = a.order - b.order;
+      if (cmp === 0) cmp = a.idx - b.idx;
       return cmp * sign;
     }
 
@@ -182,7 +180,7 @@ export function sortPaletteEntries(
       cmp = ma.C - mb.C || ma.L - mb.L;
     }
 
-    if (cmp === 0) cmp = a.order - b.order;
+    if (cmp === 0) cmp = a.idx - b.idx;
     return cmp * sign;
   });
 

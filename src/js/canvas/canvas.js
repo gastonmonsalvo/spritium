@@ -571,6 +571,9 @@ export function togglePreviewPlayback() {
   return true;
 }
 
+/**
+ * Renderiza la vista previa 1:1 del lienzo activo en `#previewCanvas` (incluyendo modo tiled si aplica).
+ */
 export function renderPreview() {
   const preview = document.getElementById("previewCanvas");
   if (!preview) return;
