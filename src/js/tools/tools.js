@@ -9,9 +9,10 @@ import {
   getGridDims,
   isSymmetryActive,
   getSymmetryPoints,
+  getSymmetryTransforms,
   forEachSymmetryPoint,
 } from "../core/state.js";
-import { renderAll, markActiveLayerDirtyPixel, markActiveLayerDirtyFull } from "../canvas/canvas.js";
+import { renderAll, markActiveLayerDirtyPixel, markActiveLayerDirtyRect, markActiveLayerDirtyFull } from "../canvas/canvas.js";
 import { getBrushShapeOffsets, matchesBrushPattern } from "./customBrushCore.js";
 import {
   getActiveRegion,
@@ -204,6 +205,42 @@ export function plotBrushWithMirror(cx, cy, colorIndex, brushSize = state.brushS
   }
   if (shape !== "square") {
     const offsets = getBrushShapeOffsets(size, shape);
+    if (isSolid) {
+      const { w, h } = getGridDims();
+      const tiled = state.tiledMode || "none";
+      const tileX = tiled === "x" || tiled === "both";
+      const tileY = tiled === "y" || tiled === "both";
+      if (!tileX && !tileY) {
+        const grid = state.grid;
+        const hasSel = Boolean(state.selection);
+        const transforms = getSymmetryTransforms(w, h);
+        for (let t = 0; t < transforms.length; t++) {
+          const { swap, sx, sy, ox, oy } = transforms[t];
+          let minX = w;
+          let minY = h;
+          let maxX = -1;
+          let maxY = -1;
+          for (let i = 0; i < offsets.length; i++) {
+            const x0 = cx + offsets[i][0];
+            const y0 = cy + offsets[i][1];
+            const px = swap ? ox + sx * y0 : ox + sx * x0;
+            const py = swap ? oy + sy * x0 : oy + sy * y0;
+            if (px < 0 || px >= w || py < 0 || py >= h) continue;
+            if (hasSel && !isInsideSelection(px, py)) continue;
+            const row = grid[py];
+            if (row && row[px] !== undefined) {
+              row[px] = colorIndex;
+              if (px < minX) minX = px;
+              if (px > maxX) maxX = px;
+              if (py < minY) minY = py;
+              if (py > maxY) maxY = py;
+            }
+          }
+          if (maxX >= minX) markActiveLayerDirtyRect(minX, minY, maxX, maxY);
+        }
+        return;
+      }
+    }
     for (let i = 0; i < offsets.length; i++) {
       const [dx, dy] = offsets[i];
       const px = cx + dx;
@@ -215,6 +252,50 @@ export function plotBrushWithMirror(cx, cy, colorIndex, brushSize = state.brushS
     return;
   }
   if (isSolid) {
+    const { w, h } = getGridDims();
+    const tiled = state.tiledMode || "none";
+    const tileX = tiled === "x" || tiled === "both";
+    const tileY = tiled === "y" || tiled === "both";
+    if (!tileX && !tileY) {
+      const grid = state.grid;
+      const hasSel = Boolean(state.selection);
+      const transforms = getSymmetryTransforms(w, h);
+      const xStart = cx + start;
+      const xEnd = cx + end;
+      const yStart = cy + start;
+      const yEnd = cy + end;
+      for (let t = 0; t < transforms.length; t++) {
+        const { swap, sx, sy, ox, oy } = transforms[t];
+        const ax0 = swap ? ox + sx * yStart : ox + sx * xStart;
+        const ax1 = swap ? ox + sx * yEnd : ox + sx * xEnd;
+        const ay0 = swap ? oy + sy * xStart : oy + sy * yStart;
+        const ay1 = swap ? oy + sy * xEnd : oy + sy * yEnd;
+        const rx0 = Math.max(0, ax0 <= ax1 ? ax0 : ax1);
+        const rx1 = Math.min(w - 1, ax0 <= ax1 ? ax1 : ax0);
+        const ry0 = Math.max(0, ay0 <= ay1 ? ay0 : ay1);
+        const ry1 = Math.min(h - 1, ay0 <= ay1 ? ay1 : ay0);
+        if (rx1 < rx0 || ry1 < ry0) continue;
+        if (!hasSel) {
+          for (let py = ry0; py <= ry1; py++) {
+            const row = grid[py];
+            if (!row) continue;
+            for (let px = rx0; px <= rx1; px++) {
+              row[px] = colorIndex;
+            }
+          }
+        } else {
+          for (let py = ry0; py <= ry1; py++) {
+            const row = grid[py];
+            if (!row) continue;
+            for (let px = rx0; px <= rx1; px++) {
+              if (isInsideSelection(px, py)) row[px] = colorIndex;
+            }
+          }
+        }
+        markActiveLayerDirtyRect(rx0, ry0, rx1, ry1);
+      }
+      return;
+    }
     for (let dy = start; dy <= end; dy++) {
       const py = cy + dy;
       for (let dx = start; dx <= end; dx++) {

@@ -8,6 +8,7 @@ import {
   markDirtyRect,
   markDirtyFull,
   consumeDirtyRect,
+  consumeDirtyRects,
 } from "./dirtyRectCore.js";
 import { renderRulers } from "./rulers.js";
 import { renderGridCoordsOverlay } from "./gridCoordsOverlay.js";
@@ -298,23 +299,27 @@ function rasterizeGridIntoCacheEntry(entry, grid, w, h, rgbaLut, rect) {
     return;
   }
 
-  const x0 = rect.x;
-  const y0 = rect.y;
-  const x1 = x0 + rect.w;
-  const y1 = y0 + rect.h;
-  for (let y = y0; y < y1; y++) {
-    const row = grid[y];
-    const rowOffset = y * w;
-    if (!row) {
-      u32.fill(0, rowOffset + x0, rowOffset + x1);
-      continue;
+  const rectList = Array.isArray(rect.rects) ? rect.rects : [rect];
+  for (let ri = 0; ri < rectList.length; ri++) {
+    const r = rectList[ri];
+    const x0 = r.x;
+    const y0 = r.y;
+    const x1 = x0 + r.w;
+    const y1 = y0 + r.h;
+    for (let y = y0; y < y1; y++) {
+      const row = grid[y];
+      const rowOffset = y * w;
+      if (!row) {
+        u32.fill(0, rowOffset + x0, rowOffset + x1);
+        continue;
+      }
+      for (let x = x0; x < x1; x++) {
+        const colorIdx = row[x];
+        u32[rowOffset + x] = colorIdx > 0 && colorIdx < lutLen ? rgbaLut[colorIdx] : 0;
+      }
     }
-    for (let x = x0; x < x1; x++) {
-      const colorIdx = row[x];
-      u32[rowOffset + x] = colorIdx > 0 && colorIdx < lutLen ? rgbaLut[colorIdx] : 0;
-    }
+    bCtx.putImageData(imageData, 0, 0, x0, y0, r.w, r.h);
   }
-  bCtx.putImageData(imageData, 0, 0, x0, y0, rect.w, rect.h);
 }
 
 function rasterizeCachedLayer(grid, w, h, rgbaLut, palVer, isActiveLayer, activeDirtyRect) {
@@ -470,7 +475,7 @@ export function renderAll() {
   ctx.clearRect(0, 0, totalW, totalH);
 
   const { lut: rgbaLut, version: palVer } = getCachedPaletteRgbaLut();
-  const activeDirtyRect = hasExplicitDirtyReport ? consumeDirtyRect(activeLayerDirtyTracker, w, h) : null;
+  const activeDirtyRect = hasExplicitDirtyReport ? consumeDirtyRects(activeLayerDirtyTracker, w, h) : null;
   const activeGridRef = state.layers?.[state.activeLayerIndex]?.grid || state.grid;
 
   const drawLayersStack = (targetCtx, layersStack, baseAlpha = 1, isMainStack = false) => {

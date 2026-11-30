@@ -4,9 +4,12 @@
  * para rasterización incremental de capas sin dependencias del DOM.
  */
 
+const MAX_DIRTY_RECTS = 8;
+const MERGE_PAD_PX = 16;
+
 /**
- * Crea un tracker de región sucia vacío.
- * @returns {{ dirty: boolean, full: boolean, minX: number, minY: number, maxX: number, maxY: number }}
+ * Crea un tracker de región sucia vacío con soporte multi-rect (hasta 8 regiones disjuntas para simetría).
+ * @returns {{ dirty: boolean, full: boolean, minX: number, minY: number, maxX: number, maxY: number, rects: Array<{ minX: number, minY: number, maxX: number, maxY: number }> }}
  */
 export function createDirtyTracker() {
   return {
@@ -16,12 +19,59 @@ export function createDirtyTracker() {
     minY: Infinity,
     maxX: -Infinity,
     maxY: -Infinity,
+    rects: [],
   };
+}
+
+function addSubRect(tracker, lx, ty, rx, by) {
+  const rects = tracker.rects;
+  if (!Array.isArray(rects)) return;
+  for (let i = 0; i < rects.length; i++) {
+    const r = rects[i];
+    if (
+      lx <= r.maxX + MERGE_PAD_PX &&
+      rx >= r.minX - MERGE_PAD_PX &&
+      ty <= r.maxY + MERGE_PAD_PX &&
+      by >= r.minY - MERGE_PAD_PX
+    ) {
+      if (lx < r.minX) r.minX = lx;
+      if (rx > r.maxX) r.maxX = rx;
+      if (ty < r.minY) r.minY = ty;
+      if (by > r.maxY) r.maxY = by;
+      return;
+    }
+  }
+  if (rects.length < MAX_DIRTY_RECTS) {
+    rects.push({ minX: lx, minY: ty, maxX: rx, maxY: by });
+    return;
+  }
+  // Elegir el rect existente cuyo merge agregue menor área desperdiciada
+  let bestIdx = 0;
+  let bestWaste = Infinity;
+  for (let i = 0; i < rects.length; i++) {
+    const r = rects[i];
+    const ux0 = lx < r.minX ? lx : r.minX;
+    const ux1 = rx > r.maxX ? rx : r.maxX;
+    const uy0 = ty < r.minY ? ty : r.minY;
+    const uy1 = by > r.maxY ? by : r.maxY;
+    const uArea = (ux1 - ux0 + 1) * (uy1 - uy0 + 1);
+    const rArea = (r.maxX - r.minX + 1) * (r.maxY - r.minY + 1);
+    const waste = uArea - rArea;
+    if (waste < bestWaste) {
+      bestWaste = waste;
+      bestIdx = i;
+    }
+  }
+  const target = rects[bestIdx];
+  if (lx < target.minX) target.minX = lx;
+  if (rx > target.maxX) target.maxX = rx;
+  if (ty < target.minY) target.minY = ty;
+  if (by > target.maxY) target.maxY = by;
 }
 
 /**
  * Marca un píxel `(x, y)` como modificado dentro del tracker.
- * @param {{ dirty: boolean, full: boolean, minX: number, minY: number, maxX: number, maxY: number }} tracker
+ * @param {{ dirty: boolean, full: boolean, minX: number, minY: number, maxX: number, maxY: number, rects?: Array<{ minX: number, minY: number, maxX: number, maxY: number }> }} tracker
  * @param {number} x
  * @param {number} y
  */
@@ -32,11 +82,12 @@ export function markDirtyPixel(tracker, x, y) {
   if (x > tracker.maxX) tracker.maxX = x;
   if (y < tracker.minY) tracker.minY = y;
   if (y > tracker.maxY) tracker.maxY = y;
+  addSubRect(tracker, x, y, x, y);
 }
 
 /**
  * Marca un rectángulo `[x0..x1] × [y0..y1]` (inclusive) como modificado dentro del tracker.
- * @param {{ dirty: boolean, full: boolean, minX: number, minY: number, maxX: number, maxY: number }} tracker
+ * @param {{ dirty: boolean, full: boolean, minX: number, minY: number, maxX: number, maxY: number, rects?: Array<{ minX: number, minY: number, maxX: number, maxY: number }> }} tracker
  * @param {number} x0
  * @param {number} y0
  * @param {number} x1
@@ -53,33 +104,39 @@ export function markDirtyRect(tracker, x0, y0, x1, y1) {
   if (rx > tracker.maxX) tracker.maxX = rx;
   if (ty < tracker.minY) tracker.minY = ty;
   if (by > tracker.maxY) tracker.maxY = by;
+  addSubRect(tracker, lx, ty, rx, by);
 }
 
 /**
  * Marca la totalidad de la capa como modificada (invalidación completa).
- * @param {{ dirty: boolean, full: boolean, minX: number, minY: number, maxX: number, maxY: number }} tracker
+ * @param {{ dirty: boolean, full: boolean, minX: number, minY: number, maxX: number, maxY: number, rects?: Array<{ minX: number, minY: number, maxX: number, maxY: number }> }} tracker
  */
 export function markDirtyFull(tracker) {
   tracker.dirty = true;
   tracker.full = true;
 }
 
+function resetTracker(tracker) {
+  tracker.dirty = false;
+  tracker.full = false;
+  tracker.minX = Infinity;
+  tracker.minY = Infinity;
+  tracker.maxX = -Infinity;
+  tracker.maxY = -Infinity;
+  if (Array.isArray(tracker.rects)) tracker.rects.length = 0;
+}
+
 /**
- * Consume y resetea el rectángulo sucio clampeado a `[0..w-1] × [0..h-1]`.
+ * Consume y resetea el rectángulo sucio único clampeado a `[0..w-1] × [0..h-1]`.
  * Promueve automáticamente a `{ full: true }` si el área supera el 50% del lienzo.
- * @param {{ dirty: boolean, full: boolean, minX: number, minY: number, maxX: number, maxY: number }} tracker
+ * @param {{ dirty: boolean, full: boolean, minX: number, minY: number, maxX: number, maxY: number, rects?: Array<{ minX: number, minY: number, maxX: number, maxY: number }> }} tracker
  * @param {number} w
  * @param {number} h
  * @returns {null | { full: true } | { full: false, x: number, y: number, w: number, h: number }}
  */
 export function consumeDirtyRect(tracker, w, h) {
   if (!tracker.dirty || w <= 0 || h <= 0) {
-    tracker.dirty = false;
-    tracker.full = false;
-    tracker.minX = Infinity;
-    tracker.minY = Infinity;
-    tracker.maxX = -Infinity;
-    tracker.maxY = -Infinity;
+    resetTracker(tracker);
     return null;
   }
 
@@ -88,13 +145,7 @@ export function consumeDirtyRect(tracker, w, h) {
   const rawMinY = tracker.minY;
   const rawMaxX = tracker.maxX;
   const rawMaxY = tracker.maxY;
-
-  tracker.dirty = false;
-  tracker.full = false;
-  tracker.minX = Infinity;
-  tracker.minY = Infinity;
-  tracker.maxX = -Infinity;
-  tracker.maxY = -Infinity;
+  resetTracker(tracker);
 
   if (isFull) return { full: true };
 
@@ -110,4 +161,48 @@ export function consumeDirtyRect(tracker, w, h) {
     return { full: true };
   }
   return { full: false, x: x0, y: y0, w: dw, h: dh };
+}
+
+/**
+ * Consume y resetea la lista de hasta 8 rectángulos sucios disjuntos clampeados a `[0..w-1] × [0..h-1]`.
+ * Evita promover a `{ full: true }` cuando múltiples simetrías pintan regiones chicas en cuadrantes opuestos.
+ * @param {{ dirty: boolean, full: boolean, minX: number, minY: number, maxX: number, maxY: number, rects?: Array<{ minX: number, minY: number, maxX: number, maxY: number }> }} tracker
+ * @param {number} w
+ * @param {number} h
+ * @returns {null | { full: true } | { full: false, rects: Array<{ x: number, y: number, w: number, h: number }> }}
+ */
+export function consumeDirtyRects(tracker, w, h) {
+  if (!tracker.dirty || w <= 0 || h <= 0) {
+    resetTracker(tracker);
+    return null;
+  }
+
+  const isFull = tracker.full;
+  const rawRects = Array.isArray(tracker.rects) && tracker.rects.length > 0
+    ? tracker.rects.slice()
+    : [{ minX: tracker.minX, minY: tracker.minY, maxX: tracker.maxX, maxY: tracker.maxY }];
+  resetTracker(tracker);
+
+  if (isFull) return { full: true };
+
+  /** @type {Array<{ x: number, y: number, w: number, h: number }>} */
+  const clamped = [];
+  let totalArea = 0;
+  for (let i = 0; i < rawRects.length; i++) {
+    const r = rawRects[i];
+    const x0 = Math.max(0, Math.floor(r.minX));
+    const y0 = Math.max(0, Math.floor(r.minY));
+    const x1 = Math.min(w - 1, Math.ceil(r.maxX));
+    const y1 = Math.min(h - 1, Math.ceil(r.maxY));
+    if (x1 < x0 || y1 < y0) continue;
+    const dw = x1 - x0 + 1;
+    const dh = y1 - y0 + 1;
+    totalArea += dw * dh;
+    clamped.push({ x: x0, y: y0, w: dw, h: dh });
+  }
+  if (clamped.length === 0) return null;
+  if (totalArea * 2 >= w * h) {
+    return { full: true };
+  }
+  return { full: false, rects: clamped };
 }

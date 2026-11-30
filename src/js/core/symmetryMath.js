@@ -47,6 +47,96 @@ export function getSymmetryPivot(w, h) {
   return { axisX, axisY, isPixelCenterX, isPixelCenterY };
 }
 
+function isFullDihedralD4() {
+  const mH = Boolean(state.mirrorH);
+  const mV = Boolean(state.mirrorV);
+  const mDM = Boolean(state.mirrorDiagMain);
+  const mDA = Boolean(state.mirrorDiagAnti);
+  if (state.mirrorRadial === "oct45") return true;
+  if (state.mirrorRadial === "rot90" && (mH || mV || mDM || mDA)) return true;
+  if (mH && mV && (mDM || mDA)) return true;
+  if (mDM && mDA && (mH || mV)) return true;
+  return false;
+}
+
+/**
+ * Devuelve la lista deduplicada (1..8 elementos) de operadores afines enteros del grupo de simetría activo.
+ * Para cada operador `{ swap, sx, sy, ox, oy }`:
+ * - si `!swap`: `px = ox + sx * x`, `py = oy + sy * y`
+ * - si `swap`: `px = ox + sx * y`, `py = oy + sy * x`
+ * Resultado 100% equivalente a `getSymmetryPoints(x, y, w, h)` sin flotantes ni asignaciones por píxel.
+ * @param {number} [w]
+ * @param {number} [h]
+ * @returns {Array<{ swap: boolean, sx: number, sy: number, ox: number, oy: number }>}
+ */
+export function getSymmetryTransforms(w, h) {
+  if (!isSymmetryActive()) {
+    return [{ swap: false, sx: 1, sy: 1, ox: 0, oy: 0 }];
+  }
+  const dims = w && h ? { w, h } : getGridDims();
+  const { axisX, axisY } = getSymmetryPivot(dims.w, dims.h);
+
+  /** @type {Array<[boolean, number, number]>} */
+  let ops;
+  if (isFullDihedralD4()) {
+    ops = [
+      [false, 1, 1],
+      [false, -1, 1],
+      [false, 1, -1],
+      [false, -1, -1],
+      [true, 1, 1],
+      [true, -1, 1],
+      [true, 1, -1],
+      [true, -1, -1],
+    ];
+  } else {
+    ops = state.mirrorRadial === "rot90"
+      ? [
+          [false, 1, 1],
+          [true, -1, 1],
+          [false, -1, -1],
+          [true, 1, -1],
+        ]
+      : [[false, 1, 1]];
+    if (state.mirrorH) {
+      const len = ops.length;
+      for (let i = 0; i < len; i++) ops.push([ops[i][0], -ops[i][1], ops[i][2]]);
+    }
+    if (state.mirrorV) {
+      const len = ops.length;
+      for (let i = 0; i < len; i++) ops.push([ops[i][0], ops[i][1], -ops[i][2]]);
+    }
+    if (state.mirrorDiagMain) {
+      const len = ops.length;
+      for (let i = 0; i < len; i++) ops.push([!ops[i][0], ops[i][2], ops[i][1]]);
+    }
+    if (state.mirrorDiagAnti) {
+      const len = ops.length;
+      for (let i = 0; i < len; i++) ops.push([!ops[i][0], -ops[i][2], -ops[i][1]]);
+    }
+  }
+
+  const cX = Math.round(2 * axisX - 1);
+  const cY = Math.round(2 * axisY - 1);
+  const dXY = Math.round(axisX - axisY);
+  const dYX = Math.round(axisY - axisX);
+  const sXY = Math.round(axisX + axisY - 1);
+
+  let seenMask = 0;
+  /** @type {Array<{ swap: boolean, sx: number, sy: number, ox: number, oy: number }>} */
+  const out = [];
+  for (let i = 0; i < ops.length; i++) {
+    const [swap, sx, sy] = ops[i];
+    const bit = 1 << ((swap ? 4 : 0) | (sx < 0 ? 2 : 0) | (sy < 0 ? 1 : 0));
+    if (seenMask & bit) continue;
+    seenMask |= bit;
+    const ox = swap ? (sx > 0 ? dXY : sXY) : (sx > 0 ? 0 : cX);
+    const oy = swap ? (sy > 0 ? dYX : sXY) : (sy > 0 ? 0 : cY);
+    out.push({ swap, sx, sy, ox, oy });
+  }
+  return out;
+}
+
 /**
  * Genera todas las coordenadas `[px, py]` simétricas para un punto `(x, y)` según los modos
  * activos (`mirrorH`, `mirrorV`, `mirrorRadial: "rot90" | "oct45"`) y el pivote `(axisX, axisY)`.
@@ -67,7 +157,7 @@ export function getSymmetryPoints(x, y, w, h) {
   /** @type {Array<[number, number]>} */
   let vecs = [[dx, dy]];
 
-  if (state.mirrorRadial === "oct45") {
+  if (isFullDihedralD4()) {
     vecs = [
       [dx, dy],
       [-dx, dy],
@@ -152,7 +242,7 @@ export function forEachSymmetryPoint(x, y, w, h, cb) {
   const dy = y + 0.5 - axisY;
 
   let count = 0;
-  if (state.mirrorRadial === "oct45") {
+  if (isFullDihedralD4()) {
     SYM_VX[0] = dx; SYM_VY[0] = dy;
     SYM_VX[1] = -dx; SYM_VY[1] = dy;
     SYM_VX[2] = dx; SYM_VY[2] = -dy;

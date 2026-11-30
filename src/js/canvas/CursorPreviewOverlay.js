@@ -437,6 +437,19 @@ function tryDrawRegionPreview(ctx, cx, cy, w, h, cellSize, cfg, opacity, outerSh
   return true;
 }
 
+const shapeOffsetsCache = new Map();
+
+function getCachedShapeOffsetsObj(brushSize, effectiveShape) {
+  const key = `${brushSize}:${effectiveShape}`;
+  let cached = shapeOffsetsCache.get(key);
+  if (!cached) {
+    cached = getBrushShapeOffsets(brushSize, effectiveShape).map(([dx, dy]) => ({ dx, dy }));
+    if (shapeOffsetsCache.size > 64) shapeOffsetsCache.clear();
+    shapeOffsetsCache.set(key, cached);
+  }
+  return cached;
+}
+
 /**
  * Dibuja la vista previa precisa del píxel o área de herramienta bajo el cursor (con soporte de simetría).
  * @param {CanvasRenderingContext2D} ctx
@@ -497,7 +510,7 @@ export function drawPixelCursorOverlay(ctx, cellSize, zoom) {
         : "square";
   const shapeOffsets =
     !customOffsets && isBrushTool && brushSize > 1 && effectiveShape !== "square"
-      ? getBrushShapeOffsets(brushSize, effectiveShape).map(([dx, dy]) => ({ dx, dy }))
+      ? getCachedShapeOffsetsObj(brushSize, effectiveShape)
       : null;
   const hasPattern = activePat !== "solid";
   const areaFillColor = hasPattern ? "transparent" : fillColor;
