@@ -30,6 +30,7 @@ coverage/
 .stryker-tmp/
 reports/
 stryker.config.json
+vitest.config.mjs
 BUGS_REPORT.md
 TESTING_REPORT.md
 

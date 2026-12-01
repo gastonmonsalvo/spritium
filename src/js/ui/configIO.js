@@ -20,32 +20,23 @@ import {
   resetUserPreferences,
 } from "./preferences.js";
 import { showConfirmDialog } from "./modals/ConfirmModal.js";
+import {
+  DEFAULT_RESET_CANVAS_BG,
+  buildUserConfigPayload,
+  parseAndValidateUserConfig,
+} from "./configIOCore.js";
+
+export { buildUserConfigPayload, parseAndValidateUserConfig } from "./configIOCore.js";
 
 /** Exporta la configuración del usuario a un archivo JSON descargable. */
 export function exportUserConfig() {
-  const payload = {
-    app: "Spritium",
-    type: "user_config",
-    version: 1,
-    exportedAt: new Date().toISOString(),
+  const payload = buildUserConfigPayload({
     theme: localStorage.getItem(THEME_STORAGE_KEY) || "dark",
     canvasBg: getCanvasBgConfig(),
-    layout: (() => {
-      try {
-        return JSON.parse(localStorage.getItem(LAYOUT_STORAGE_KEY) || "null");
-      } catch {
-        return null;
-      }
-    })(),
-    customPalettes: (() => {
-      try {
-        return JSON.parse(localStorage.getItem("spritium_custom_palettes_v1") || "{}");
-      } catch {
-        return {};
-      }
-    })(),
-    preferences: getUserPreferencesPayload()
-  };
+    layoutJson: localStorage.getItem(LAYOUT_STORAGE_KEY),
+    customPalettesJson: localStorage.getItem("spritium_custom_palettes_v1"),
+    preferences: getUserPreferencesPayload(),
+  });
 
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
   const a = document.createElement("a");
@@ -64,11 +55,8 @@ export function exportUserConfig() {
 export async function importUserConfig(file, { onPalettesChanged } = {}) {
   if (!file) return;
   try {
-    const data = JSON.parse(await file.text());
-    if (data?.type !== "user_config") {
-      throw new Error("El archivo no es una configuración válida de Spritium.");
-    }
-    if (data.theme === "light" || data.theme === "dark") {
+    const data = parseAndValidateUserConfig(await file.text());
+    if (data.theme) {
       localStorage.setItem(THEME_STORAGE_KEY, data.theme);
       applyColorTheme(data.theme);
     }
@@ -78,14 +66,14 @@ export async function importUserConfig(file, { onPalettesChanged } = {}) {
     } else {
       resetDockedPanels();
     }
-    if (data.customPalettes && typeof data.customPalettes === "object") {
+    if (data.customPalettes) {
       localStorage.setItem("spritium_custom_palettes_v1", JSON.stringify(data.customPalettes));
       if (onPalettesChanged) onPalettesChanged();
     }
-    if (data.preferences && typeof data.preferences === "object") {
+    if (data.preferences) {
       applyUserPreferencesObject(data.preferences);
     }
-    if (data.canvasBg && typeof data.canvasBg === "object") {
+    if (data.canvasBg) {
       setCanvasBgConfig(data.canvasBg, { persist: true });
     }
     setStatus({ key: "log.cfg_loaded" });
@@ -121,7 +109,7 @@ export async function resetAllUserConfig({ onPalettesChanged } = {}) {
   } catch {
     // ignore
   }
-  setCanvasBgConfig({ percent: 12, color: null, checker: true }, { persist: false });
+  setCanvasBgConfig({ ...DEFAULT_RESET_CANVAS_BG }, { persist: false });
   resetDockedPanels();
   resetUserPreferences();
   if (onPalettesChanged) onPalettesChanged();
