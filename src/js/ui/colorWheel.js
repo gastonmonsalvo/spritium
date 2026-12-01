@@ -5,6 +5,16 @@
 
 import { setStatus } from "./status.js";
 import { syncRgbaPickerPreview } from "./rgbaPopover.js";
+import {
+  hsvToRgb,
+  rgbToHsv,
+  rgbToHex,
+  hexToRgba,
+  getHarmonyAngles,
+  getWheelGeometry as getGeometry,
+  hitTestColorWheel,
+  computeWheelPickFromPoint,
+} from "./colorWheelCore.js";
 
 let wheelCanvas = null;
 let currentH = 350; // 0..360
@@ -13,91 +23,6 @@ let currentV = 1.0; // 0..1
 let currentAlpha = 255; // 0..255
 let dragZone = null; // "ring" | "box" | null
 let onColorPicked = null;
-
-function hsvToRgb(h, s, v) {
-  const c = v * s;
-  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
-  const m = v - c;
-  let r1 = 0, g1 = 0, b1 = 0;
-  if (h < 60) { r1 = c; g1 = x; }
-  else if (h < 120) { r1 = x; g1 = c; }
-  else if (h < 180) { g1 = c; b1 = x; }
-  else if (h < 240) { g1 = x; b1 = c; }
-  else if (h < 300) { r1 = x; b1 = c; }
-  else { r1 = c; b1 = x; }
-  return [
-    Math.round((r1 + m) * 255),
-    Math.round((g1 + m) * 255),
-    Math.round((b1 + m) * 255),
-  ];
-}
-
-function rgbToHsv(r, g, b) {
-  const r1 = r / 255;
-  const g1 = g / 255;
-  const b1 = b / 255;
-  const max = Math.max(r1, g1, b1);
-  const min = Math.min(r1, g1, b1);
-  const d = max - min;
-  let h = 0;
-  if (d > 1e-6) {
-    if (max === r1) h = 60 * (((g1 - b1) / d) % 6);
-    else if (max === g1) h = 60 * ((b1 - r1) / d + 2);
-    else h = 60 * ((r1 - g1) / d + 4);
-  }
-  if (h < 0) h += 360;
-  const s = max === 0 ? 0 : d / max;
-  return [h, s, max];
-}
-
-function rgbToHex(r, g, b, a = 255) {
-  const base = "#" + ((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1).toUpperCase();
-  const alpha = Math.max(0, Math.min(255, Math.round(a)));
-  return alpha >= 255 ? base : base + alpha.toString(16).padStart(2, "0").toUpperCase();
-}
-
-function hexToRgba(hex) {
-  const clean = String(hex || "").replace("#", "");
-  if (/^[0-9a-fA-F]{6}$/.test(clean)) {
-    const n = parseInt(clean, 16);
-    return [(n >> 16) & 255, (n >> 8) & 255, n & 255, 255];
-  }
-  if (/^[0-9a-fA-F]{8}$/.test(clean)) {
-    const r = parseInt(clean.slice(0, 2), 16);
-    const g = parseInt(clean.slice(2, 4), 16);
-    const b = parseInt(clean.slice(4, 6), 16);
-    const a = parseInt(clean.slice(6, 8), 16);
-    return [r, g, b, a];
-  }
-  return null;
-}
-
-function getHarmonyAngles(baseH, mode) {
-  const norm = (a) => ((a % 360) + 360) % 360;
-  switch (mode) {
-    case "complementary":
-      return [norm(baseH), norm(baseH + 180)];
-    case "analogous":
-      return [norm(baseH - 30), norm(baseH), norm(baseH + 30)];
-    case "triad":
-      return [norm(baseH), norm(baseH + 120), norm(baseH + 240)];
-    case "split":
-      return [norm(baseH), norm(baseH + 150), norm(baseH + 210)];
-    case "tetrad":
-      return [norm(baseH), norm(baseH + 90), norm(baseH + 180), norm(baseH + 270)];
-    default:
-      return [norm(baseH)];
-  }
-}
-
-function getGeometry(size) {
-  const cx = size / 2;
-  const cy = size / 2;
-  const outerR = size * 0.46;
-  const innerR = size * 0.38;
-  const boxHalf = Math.floor((innerR - 9) / Math.SQRT2);
-  return { cx, cy, outerR, innerR, boxHalf };
-}
 
 function drawRoundedRectPath(ctx, x, y, w, h, r) {
   ctx.beginPath();
@@ -263,30 +188,24 @@ function handlePointer(e) {
   const rect = wheelCanvas.getBoundingClientRect();
   const x = ((e.clientX - rect.left) / rect.width) * wheelCanvas.width;
   const y = ((e.clientY - rect.top) / rect.height) * wheelCanvas.height;
-  const { cx, cy, outerR, innerR, boxHalf } = getGeometry(wheelCanvas.width);
-  const dx = x - cx;
-  const dy = y - cy;
-  const dist = Math.hypot(dx, dy);
 
   if (!dragZone) {
-    if (dist >= innerR - 2 && dist <= outerR + 4) {
-      dragZone = "ring";
-    } else if (Math.abs(dx) <= boxHalf + 2 && Math.abs(dy) <= boxHalf + 2) {
-      dragZone = "box";
-    } else {
-      return;
-    }
+    dragZone = hitTestColorWheel(x, y, wheelCanvas.width);
+    if (!dragZone) return;
   }
 
-  if (dragZone === "ring") {
-    let deg = (Math.atan2(dy, dx) * 180) / Math.PI;
-    if (deg < 0) deg += 360;
-    currentH = deg;
-  } else if (dragZone === "box") {
-    const bw = boxHalf * 2;
-    currentS = Math.max(0, Math.min(1, (dx + boxHalf) / bw));
-    currentV = Math.max(0, Math.min(1, 1 - (dy + boxHalf) / bw));
-  }
+  const picked = computeWheelPickFromPoint({
+    x,
+    y,
+    size: wheelCanvas.width,
+    zone: dragZone,
+    currentH,
+    currentS,
+    currentV,
+  });
+  currentH = picked.h;
+  currentS = picked.s;
+  currentV = picked.v;
 
   const alphaEl = document.getElementById("colorAlphaInput");
   if (alphaEl) {

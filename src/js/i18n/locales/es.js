@@ -870,7 +870,7 @@ export default {
   "help.k.arrows": "Flechas",
   "help.k.lr_click": "Clic Izq / Clic Der",
   "help.k.wheel_drag": "Rueda Arrastrar / Clic",
-  "help.k.ctrl_wheel": "Ctrl + Rueda",
+  "help.k.ctrl_wheel": "Rueda (Ctrl+Rueda: Grosor)",
   "help.k.tilemap": "P / Botón TM / Clic Der",
   "help.k.f2_del": "F2 / Supr",
   "help.k.blend_select": "Desplegable Fusión",

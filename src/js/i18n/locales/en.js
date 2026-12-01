@@ -868,7 +868,7 @@ export default {
   "help.k.arrows": "Arrow Keys",
   "help.k.lr_click": "Left Click / Right Click",
   "help.k.wheel_drag": "Middle Drag / Click",
-  "help.k.ctrl_wheel": "Ctrl + Wheel",
+  "help.k.ctrl_wheel": "Wheel (Ctrl+Wheel: Brush Size)",
   "help.k.tilemap": "P / TM Button / Right Click",
   "help.k.f2_del": "F2 / Del",
   "help.k.blend_select": "Blend Dropdown",

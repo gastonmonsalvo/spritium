@@ -25,6 +25,12 @@ import {
   closeMobileDrawers,
 } from "./ui/index.js";
 import { ALT_CENTER_SHAPE_TOOLS, getVisibleSymmetryAxesFlags, hitTestSymmetryHandle } from "./canvas/symmetryDragCore.js";
+import {
+  shouldClearFloatingSelectionOnPointerDown,
+  shouldCancelMoveRafOnModifierKey,
+  shouldInterceptAltKey,
+  isEditableKeyboardTarget,
+} from "./canvas/inputStateCore.js";
 import { highlightCurrentSwatch, syncCanvasColorsToPalette } from "./workspace/paletteManager.js";
 import { closeCanvasContextMenu, openCanvasContextMenu } from "./ui/canvasContextMenu.js";
 import { getActiveFocusZone, performUndo, performRedo, setupKeyboardShortcuts } from "./keyboardShortcuts.js";
@@ -240,7 +246,10 @@ function handleCanvasMouseDown(e, canvas, ptr) {
     ptr.activeStrategy = null;
     return;
   }
-  if (state.currentTool !== "move" && !READ_ONLY_TOOLS.has(state.currentTool) && state.floatingSelection) {
+  if (
+    !READ_ONLY_TOOLS.has(state.currentTool) &&
+    shouldClearFloatingSelectionOnPointerDown(state.currentTool, e.button, Boolean(state.floatingSelection))
+  ) {
     state.floatingSelection = null;
   }
   ptr.usedTilemapStrategy = isTilemapTileModeActive();
@@ -619,10 +628,10 @@ export function setupMouseEvents(canvas) {
   window.addEventListener("pointerup", (e) => { cancelPendingMoveRaf(); clearTouchPointer(e); if (canvasResizeDrag.onUp()) return; handleWindowMouseUp(e, canvas, ptr); }, { capture: true });
   window.addEventListener("pointercancel", (e) => { cancelPendingMoveRaf(); clearTouchPointer(e); canvasResizeDrag.cancel(); handleWindowMouseUp(e, canvas, ptr); }, { capture: true });
   const refreshActiveDragOnModifier = (e) => {
-    if (e.key === "Alt" && (ptr.isMouseDown || ALT_CENTER_SHAPE_TOOLS.has(state.currentTool))) {
+    if (shouldInterceptAltKey(e.key, state.currentTool, ptr.isMouseDown, ALT_CENTER_SHAPE_TOOLS)) {
       e.preventDefault();
     }
-    if ((e.key === "Alt" || e.key === "Shift") && ptr.isMouseDown && ptr.activeStrategy && state.cursorPos) {
+    if (shouldCancelMoveRafOnModifierKey(e.key, Boolean(ptr.isMouseDown && ptr.activeStrategy), Boolean(state.cursorPos))) {
       cancelPendingMoveRaf();
       ptr.activeStrategy.onMove({ x: state.cursorPos.x, y: state.cursorPos.y, button: ptr.mouseButton, event: e });
     }

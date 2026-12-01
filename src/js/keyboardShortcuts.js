@@ -49,6 +49,7 @@ import {
   advanceWin98Sequence,
   resolveShortcutAction,
 } from "./core/shortcutResolverCore.js";
+import { isEditableKeyboardTarget } from "./canvas/inputStateCore.js";
 
 export {
   CLOSE_MODAL_IDS,
@@ -223,7 +224,7 @@ export function setupKeyboardShortcuts() {
   }, { capture: true });
 
   window.addEventListener("keydown", (e) => {
-    if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.tagName === "SELECT" || e.target.isContentEditable) return;
+    if (isEditableKeyboardTarget(e.target?.tagName, Boolean(e.target?.isContentEditable))) return;
     if (handleWin98CodeKey(e)) return;
     if (!document.getElementById("launcherOverlay")?.classList.contains("hidden")) return;
 
@@ -247,7 +248,7 @@ export function setupKeyboardShortcuts() {
 
   window.addEventListener("paste", (e) => {
     const target = e.target;
-    if (target?.tagName === "INPUT" || target?.tagName === "TEXTAREA" || target?.tagName === "SELECT" || target?.isContentEditable) return;
+    if (isEditableKeyboardTarget(target?.tagName, Boolean(target?.isContentEditable))) return;
     if (!document.getElementById("launcherOverlay")?.classList.contains("hidden")) return;
 
     const items = Array.from(e.clipboardData?.items || []);
