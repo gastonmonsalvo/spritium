@@ -9,6 +9,7 @@
     "test:smoke": "node scripts/tests/smoke-test.mjs",
     "test:unit": "vitest run scripts/tests/unit --exclude \"**/private_backup/**\"",
     "test:coverage": "vitest run scripts/tests/unit --coverage",
+    "test:e2e": "playwright test -c scripts/tests/e2e/playwright.config.mjs",
     "test:watch": "vitest scripts/tests/unit --exclude \"**/private_backup/**\"",
     "test:ui": "vitest --ui scripts/tests/unit --exclude \"**/private_backup/**\"",
     "test:core": "vitest run scripts/tests/unit/core --exclude \"**/private_backup/**\"",
@@ -17,6 +18,7 @@
     "test:schemas": "vitest run scripts/tests/unit/schemas --exclude \"**/private_backup/**\""
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@stryker-mutator/core": "^10.1.1",
     "@stryker-mutator/vitest-runner": "^10.1.1",
     "@vitest/coverage-v8": "^5.1.2",

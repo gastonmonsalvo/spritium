@@ -5,7 +5,7 @@
  */
 
 const MAX_DIRTY_RECTS = 8;
-const MERGE_PAD_PX = 16;
+const MERGE_PAD_PX = 0;
 
 /**
  * Crea un tracker de región sucia vacío con soporte multi-rect (hasta 8 regiones disjuntas para simetría).
@@ -126,6 +126,25 @@ function resetTracker(tracker) {
   if (Array.isArray(tracker.rects)) tracker.rects.length = 0;
 }
 
+function getClampedSubRects(rawRects, w, h) {
+  /** @type {Array<{ x: number, y: number, w: number, h: number }>} */
+  const clamped = [];
+  let totalArea = 0;
+  for (let i = 0; i < rawRects.length; i++) {
+    const r = rawRects[i];
+    const x0 = Math.max(0, Math.floor(r.minX));
+    const y0 = Math.max(0, Math.floor(r.minY));
+    const x1 = Math.min(w - 1, Math.ceil(r.maxX));
+    const y1 = Math.min(h - 1, Math.ceil(r.maxY));
+    if (x1 < x0 || y1 < y0) continue;
+    const dw = x1 - x0 + 1;
+    const dh = y1 - y0 + 1;
+    totalArea += dw * dh;
+    clamped.push({ x: x0, y: y0, w: dw, h: dh });
+  }
+  return { clamped, totalArea };
+}
+
 /**
  * Consume y resetea el rectángulo sucio único clampeado a `[0..w-1] × [0..h-1]`.
  * Promueve automáticamente a `{ full: true }` si el área supera el 50% del lienzo.
@@ -141,31 +160,39 @@ export function consumeDirtyRect(tracker, w, h) {
   }
 
   const isFull = tracker.full;
-  const rawMinX = tracker.minX;
-  const rawMinY = tracker.minY;
-  const rawMaxX = tracker.maxX;
-  const rawMaxY = tracker.maxY;
+  const rawRects = Array.isArray(tracker.rects) && tracker.rects.length > 0
+    ? tracker.rects.slice()
+    : [{ minX: tracker.minX, minY: tracker.minY, maxX: tracker.maxX, maxY: tracker.maxY }];
   resetTracker(tracker);
 
   if (isFull) return { full: true };
 
-  const x0 = Math.max(0, Math.floor(rawMinX));
-  const y0 = Math.max(0, Math.floor(rawMinY));
-  const x1 = Math.min(w - 1, Math.ceil(rawMaxX));
-  const y1 = Math.min(h - 1, Math.ceil(rawMaxY));
-  if (x1 < x0 || y1 < y0) return null;
+  const { clamped } = getClampedSubRects(rawRects, w, h);
+  if (clamped.length === 0) return null;
 
-  const dw = x1 - x0 + 1;
-  const dh = y1 - y0 + 1;
-  if (dw * dh * 2 >= w * h) {
+  let minX = clamped[0].x;
+  let minY = clamped[0].y;
+  let maxX = clamped[0].x + clamped[0].w - 1;
+  let maxY = clamped[0].y + clamped[0].h - 1;
+  for (let i = 1; i < clamped.length; i++) {
+    const r = clamped[i];
+    if (r.x < minX) minX = r.x;
+    if (r.y < minY) minY = r.y;
+    if (r.x + r.w - 1 > maxX) maxX = r.x + r.w - 1;
+    if (r.y + r.h - 1 > maxY) maxY = r.y + r.h - 1;
+  }
+
+  const dw = maxX - minX + 1;
+  const dh = maxY - minY + 1;
+  if (dw * dh * 2 > w * h) {
     return { full: true };
   }
-  return { full: false, x: x0, y: y0, w: dw, h: dh };
+  return { full: false, x: minX, y: minY, w: dw, h: dh };
 }
 
 /**
  * Consume y resetea la lista de hasta 8 rectángulos sucios disjuntos clampeados a `[0..w-1] × [0..h-1]`.
- * Evita promover a `{ full: true }` cuando múltiples simetrías pintan regiones chicas en cuadrantes opuestos.
+ * Si se superan 8 regiones, fusiona por menor desperdicio de área y promueve a `{ full: true }` si el área total supera el 50%.
  * @param {{ dirty: boolean, full: boolean, minX: number, minY: number, maxX: number, maxY: number, rects?: Array<{ minX: number, minY: number, maxX: number, maxY: number }> }} tracker
  * @param {number} w
  * @param {number} h
@@ -185,23 +212,9 @@ export function consumeDirtyRects(tracker, w, h) {
 
   if (isFull) return { full: true };
 
-  /** @type {Array<{ x: number, y: number, w: number, h: number }>} */
-  const clamped = [];
-  let totalArea = 0;
-  for (let i = 0; i < rawRects.length; i++) {
-    const r = rawRects[i];
-    const x0 = Math.max(0, Math.floor(r.minX));
-    const y0 = Math.max(0, Math.floor(r.minY));
-    const x1 = Math.min(w - 1, Math.ceil(r.maxX));
-    const y1 = Math.min(h - 1, Math.ceil(r.maxY));
-    if (x1 < x0 || y1 < y0) continue;
-    const dw = x1 - x0 + 1;
-    const dh = y1 - y0 + 1;
-    totalArea += dw * dh;
-    clamped.push({ x: x0, y: y0, w: dw, h: dh });
-  }
+  const { clamped, totalArea } = getClampedSubRects(rawRects, w, h);
   if (clamped.length === 0) return null;
-  if (totalArea * 2 >= w * h) {
+  if (totalArea * 2 > w * h) {
     return { full: true };
   }
   return { full: false, rects: clamped };
