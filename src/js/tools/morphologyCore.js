@@ -68,7 +68,10 @@ export function computeOutlineWithBoundsCore(
     if (ay > maxStepY) maxStepY = ay;
   }
 
-  const hasSel = Boolean(selection && selection.w > 0 && selection.h > 0);
+  if (selection && (!(selection.w > 0) || !(selection.h > 0))) {
+    return { cells: emptyCells, minX: 0, minY: 0, maxX: -1, maxY: -1 };
+  }
+  const hasSel = Boolean(selection);
   const selX = hasSel ? selection.x : 0;
   const selY = hasSel ? selection.y : 0;
   const selW = hasSel ? selection.w : gw;
