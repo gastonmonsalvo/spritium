@@ -22,6 +22,12 @@ export function clearFillPreviewCache() {
   fillPreviewCache = null;
 }
 
+const customFootprintCache = new Map();
+const MAX_CUSTOM_FOOTPRINT_CACHE = 32;
+const footprintGeomCache = new WeakMap();
+const footprintPathCache = new WeakMap();
+const colorSpriteCache = new WeakMap();
+
 function getCustomBrushFootprintOffsets(brush, brushSize) {
   const pixels = brush?.pixels || [];
   if (!pixels.length) return [{ dx: 0, dy: 0 }];
@@ -29,57 +35,206 @@ function getCustomBrushFootprintOffsets(brush, brushSize) {
   const bh = Math.max(1, Number(brush.h) || 1);
   const nativeSize = Math.max(bw, bh);
   const targetSize = Math.max(1, Math.round(Number(brushSize) || nativeSize));
-  if (targetSize === nativeSize) return pixels.map((p) => ({ dx: p.dx, dy: p.dy, hex: p.hex }));
+  const key = `${brush.id || ""}:${bw}x${bh}:${pixels.length}:${targetSize}`;
+  const cached = customFootprintCache.get(key);
+  if (cached) return cached;
 
-  const halfSrcW = Math.floor(bw / 2);
-  const halfSrcH = Math.floor(bh / 2);
-  const occupied = new Map(pixels.map((p) => [`${p.dx + halfSrcW},${p.dy + halfSrcH}`, p.hex]));
-  const scale = targetSize / nativeSize;
-  const dstW = Math.max(1, Math.round(bw * scale));
-  const dstH = Math.max(1, Math.round(bh * scale));
-  const halfDstW = Math.floor(dstW / 2);
-  const halfDstH = Math.floor(dstH / 2);
-  const out = [];
-  for (let dy = 0; dy < dstH; dy++) {
-    const sy = Math.min(bh - 1, Math.floor((dy / dstH) * bh));
-    for (let dx = 0; dx < dstW; dx++) {
-      const sx = Math.min(bw - 1, Math.floor((dx / dstW) * bw));
-      const hex = occupied.get(`${sx},${sy}`);
-      if (hex !== undefined) out.push({ dx: dx - halfDstW, dy: dy - halfDstH, hex });
+  let out;
+  if (targetSize === nativeSize) {
+    out = pixels.map((p) => ({ dx: p.dx, dy: p.dy, hex: p.hex }));
+  } else {
+    const halfSrcW = Math.floor(bw / 2);
+    const halfSrcH = Math.floor(bh / 2);
+    const srcGrid = new Array(bw * bh).fill(null);
+    for (let i = 0; i < pixels.length; i++) {
+      const p = pixels[i];
+      const sx = p.dx + halfSrcW;
+      const sy = p.dy + halfSrcH;
+      if (sx >= 0 && sx < bw && sy >= 0 && sy < bh) {
+        srcGrid[sy * bw + sx] = p.hex;
+      }
+    }
+    const scale = targetSize / nativeSize;
+    const dstW = Math.max(1, Math.round(bw * scale));
+    const dstH = Math.max(1, Math.round(bh * scale));
+    const halfDstW = Math.floor(dstW / 2);
+    const halfDstH = Math.floor(dstH / 2);
+    out = [];
+    for (let dy = 0; dy < dstH; dy++) {
+      const sy = Math.min(bh - 1, Math.floor((dy / dstH) * bh));
+      for (let dx = 0; dx < dstW; dx++) {
+        const sx = Math.min(bw - 1, Math.floor((dx / dstW) * bw));
+        const hex = srcGrid[sy * bw + sx];
+        if (hex !== null) out.push({ dx: dx - halfDstW, dy: dy - halfDstH, hex });
+      }
+    }
+    if (!out.length) out = [{ dx: 0, dy: 0 }];
+  }
+
+  let firstHex = out[0]?.hex || null;
+  if (firstHex) {
+    for (let i = 1; i < out.length; i++) {
+      if (out[i].hex !== firstHex) {
+        firstHex = null;
+        break;
+      }
     }
   }
-  return out.length ? out : [{ dx: 0, dy: 0 }];
+  out._uniformHex = firstHex;
+
+  if (customFootprintCache.size >= MAX_CUSTOM_FOOTPRINT_CACHE) customFootprintCache.clear();
+  customFootprintCache.set(key, out);
+  return out;
 }
 
-const footprintPathCache = new WeakMap();
+function getFootprintGeometry(offsets) {
+  let geom = footprintGeomCache.get(offsets);
+  if (geom) return geom;
+
+  let minDx = 32767;
+  let maxDx = -32768;
+  let minDy = 32767;
+  let maxDy = -32768;
+  for (let i = 0; i < offsets.length; i++) {
+    const o = offsets[i];
+    if (o.dx < minDx) minDx = o.dx;
+    if (o.dx > maxDx) maxDx = o.dx;
+    if (o.dy < minDy) minDy = o.dy;
+    if (o.dy > maxDy) maxDy = o.dy;
+  }
+  const w = Math.max(1, maxDx - minDx + 1);
+  const h = Math.max(1, maxDy - minDy + 1);
+  const grid = new Uint8Array(w * h);
+  for (let i = 0; i < offsets.length; i++) {
+    const o = offsets[i];
+    grid[(o.dy - minDy) * w + (o.dx - minDx)] = 1;
+  }
+
+  // Runs horizontales para fillRect O(H) y aristas colapsadas O(perímetro)
+  const rowRuns = [];
+  const hEdges = [];
+  for (let r = 0; r < h; r++) {
+    const rowOff = r * w;
+    const dy = minDy + r;
+    let c = 0;
+    while (c < w) {
+      if (grid[rowOff + c] !== 1) { c++; continue; }
+      const sc = c;
+      while (c < w && grid[rowOff + c] === 1) c++;
+      rowRuns.push(dy, minDx + sc, minDx + c);
+    }
+    // Borde superior
+    c = 0;
+    while (c < w) {
+      const hasTop = grid[rowOff + c] === 1 && (r === 0 || grid[rowOff - w + c] !== 1);
+      if (!hasTop) { c++; continue; }
+      const sc = c;
+      while (c < w && grid[rowOff + c] === 1 && (r === 0 || grid[rowOff - w + c] !== 1)) c++;
+      hEdges.push(dy, minDx + sc, minDx + c, 0);
+    }
+    // Borde inferior
+    c = 0;
+    while (c < w) {
+      const hasBot = grid[rowOff + c] === 1 && (r === h - 1 || grid[rowOff + w + c] !== 1);
+      if (!hasBot) { c++; continue; }
+      const sc = c;
+      while (c < w && grid[rowOff + c] === 1 && (r === h - 1 || grid[rowOff + w + c] !== 1)) c++;
+      hEdges.push(dy + 1, minDx + sc, minDx + c, 1);
+    }
+  }
+
+  const vEdges = [];
+  for (let c = 0; c < w; c++) {
+    const dx = minDx + c;
+    let r = 0;
+    while (r < h) {
+      const hasLeft = grid[r * w + c] === 1 && (c === 0 || grid[r * w + c - 1] !== 1);
+      if (!hasLeft) { r++; continue; }
+      const sr = r;
+      while (r < h && grid[r * w + c] === 1 && (c === 0 || grid[r * w + c - 1] !== 1)) r++;
+      vEdges.push(dx, minDy + sr, minDy + r, 0);
+    }
+    r = 0;
+    while (r < h) {
+      const hasRight = grid[r * w + c] === 1 && (c === w - 1 || grid[r * w + c + 1] !== 1);
+      if (!hasRight) { r++; continue; }
+      const sr = r;
+      while (r < h && grid[r * w + c] === 1 && (c === w - 1 || grid[r * w + c + 1] !== 1)) r++;
+      vEdges.push(dx + 1, minDy + sr, minDy + r, 1);
+    }
+  }
+
+  geom = {
+    minDx,
+    maxDx,
+    minDy,
+    maxDy,
+    w,
+    h,
+    rowRuns: Int16Array.from(rowRuns),
+    hEdges: Int16Array.from(hEdges),
+    vEdges: Int16Array.from(vEdges),
+  };
+  footprintGeomCache.set(offsets, geom);
+  return geom;
+}
+
+function getColorFootprintSprite(offsets, geom, perCellAlpha, fallbackFillColor) {
+  if (typeof document === "undefined" || typeof document.createElement !== "function") return null;
+  const alphaKey = Math.round(perCellAlpha * 100);
+  let cached = colorSpriteCache.get(offsets);
+  if (cached && cached.alphaKey === alphaKey && cached.fallbackFillColor === fallbackFillColor) {
+    return cached.canvas;
+  }
+  const canvas = document.createElement("canvas");
+  canvas.width = geom.w;
+  canvas.height = geom.h;
+  const sCtx = canvas.getContext?.("2d");
+  if (!sCtx) return null;
+  const rgbaMemo = new Map();
+  for (let i = 0; i < offsets.length; i++) {
+    const o = offsets[i];
+    let fill = fallbackFillColor;
+    if (o.hex) {
+      fill = rgbaMemo.get(o.hex);
+      if (!fill) {
+        fill = hexToRgba(o.hex, perCellAlpha);
+        rgbaMemo.set(o.hex, fill);
+      }
+    }
+    sCtx.fillStyle = fill;
+    sCtx.fillRect(o.dx - geom.minDx, o.dy - geom.minDy, 1, 1);
+  }
+  colorSpriteCache.set(offsets, { alphaKey, fallbackFillColor, canvas });
+  return canvas;
+}
 
 function strokeCellsFootprint(ctx, cx, cy, offsets, cellSize, strokeColor, fillColor, outerShadow, lineW, dashed = false, perCellAlpha = 0) {
   const scale = ctx.getTransform().a || 1;
+  const geom = getFootprintGeometry(offsets);
+  const { rowRuns, hEdges, vEdges } = geom;
+
   if (typeof Path2D !== "undefined" && perCellAlpha <= 0 && offsets.length > 1 && Number.isInteger(cellSize)) {
     let cached = footprintPathCache.get(offsets);
     if (!cached || cached.cellSize !== cellSize) {
-      const cellSet = new Set();
-      for (let i = 0; i < offsets.length; i++) {
-        const o = offsets[i];
-        cellSet.add(((o.dx + 2048) & 0xfff) | (((o.dy + 2048) & 0xfff) << 12));
-      }
       const fillPath = new Path2D();
-      const edgePath = new Path2D();
-      for (let i = 0; i < offsets.length; i++) {
-        const o = offsets[i];
-        const x0 = Math.floor(o.dx * cellSize);
-        const x1 = Math.floor((o.dx + 1) * cellSize);
-        const y0 = Math.floor(o.dy * cellSize);
-        const y1 = Math.floor((o.dy + 1) * cellSize);
+      for (let i = 0; i < rowRuns.length; i += 3) {
+        const y0 = Math.floor(rowRuns[i] * cellSize);
+        const y1 = Math.floor((rowRuns[i] + 1) * cellSize);
+        const x0 = Math.floor(rowRuns[i + 1] * cellSize);
+        const x1 = Math.floor(rowRuns[i + 2] * cellSize);
         fillPath.rect(x0, y0, x1 - x0, y1 - y0);
-        const kUp = ((o.dx + 2048) & 0xfff) | (((o.dy + 2047) & 0xfff) << 12);
-        const kDn = ((o.dx + 2048) & 0xfff) | (((o.dy + 2049) & 0xfff) << 12);
-        const kLt = ((o.dx + 2047) & 0xfff) | (((o.dy + 2048) & 0xfff) << 12);
-        const kRt = ((o.dx + 2049) & 0xfff) | (((o.dy + 2048) & 0xfff) << 12);
-        if (!cellSet.has(kUp)) { edgePath.moveTo(x0, y0 + 0.5); edgePath.lineTo(x1, y0 + 0.5); }
-        if (!cellSet.has(kDn)) { edgePath.moveTo(x0, y1 - 0.5); edgePath.lineTo(x1, y1 - 0.5); }
-        if (!cellSet.has(kLt)) { edgePath.moveTo(x0 + 0.5, y0); edgePath.lineTo(x0 + 0.5, y1); }
-        if (!cellSet.has(kRt)) { edgePath.moveTo(x1 - 0.5, y0); edgePath.lineTo(x1 - 0.5, y1); }
+      }
+      const edgePath = new Path2D();
+      for (let i = 0; i < hEdges.length; i += 4) {
+        const py = Math.floor(hEdges[i] * cellSize) + (hEdges[i + 3] ? -0.5 : 0.5);
+        edgePath.moveTo(Math.floor(hEdges[i + 1] * cellSize), py);
+        edgePath.lineTo(Math.floor(hEdges[i + 2] * cellSize), py);
+      }
+      for (let i = 0; i < vEdges.length; i += 4) {
+        const px = Math.floor(vEdges[i] * cellSize) + (vEdges[i + 3] ? -0.5 : 0.5);
+        edgePath.moveTo(px, Math.floor(vEdges[i + 1] * cellSize));
+        edgePath.lineTo(px, Math.floor(vEdges[i + 2] * cellSize));
       }
       cached = { cellSize, fillPath, edgePath };
       footprintPathCache.set(offsets, cached);
@@ -102,40 +257,55 @@ function strokeCellsFootprint(ctx, cx, cy, offsets, cellSize, strokeColor, fillC
     return;
   }
 
-  const cellSet = new Set();
-  for (let i = 0; i < offsets.length; i++) {
-    const o = offsets[i];
-    cellSet.add(((o.dx + 2048) & 0xfff) | (((o.dy + 2048) & 0xfff) << 12));
-  }
   if (perCellAlpha > 0) {
-    for (const o of offsets) {
-      const px = Math.floor((cx + o.dx) * cellSize);
-      const py = Math.floor((cy + o.dy) * cellSize);
-      ctx.fillStyle = o.hex ? hexToRgba(o.hex, perCellAlpha) : fillColor;
-      ctx.fillRect(px, py, Math.floor((cx + o.dx + 1) * cellSize) - px, Math.floor((cy + o.dy + 1) * cellSize) - py);
+    const sprite = offsets.length > 1 ? getColorFootprintSprite(offsets, geom, perCellAlpha, fillColor) : null;
+    if (sprite && typeof ctx.drawImage === "function") {
+      const x0 = Math.floor((cx + geom.minDx) * cellSize);
+      const y0 = Math.floor((cy + geom.minDy) * cellSize);
+      const x1 = Math.floor((cx + geom.maxDx + 1) * cellSize);
+      const y1 = Math.floor((cy + geom.maxDy + 1) * cellSize);
+      const prevSmooth = ctx.imageSmoothingEnabled;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(sprite, x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0));
+      ctx.imageSmoothingEnabled = prevSmooth;
+    } else {
+      const rgbaMemo = new Map();
+      for (let i = 0; i < offsets.length; i++) {
+        const o = offsets[i];
+        const px = Math.floor((cx + o.dx) * cellSize);
+        const py = Math.floor((cy + o.dy) * cellSize);
+        let fill = fillColor;
+        if (o.hex) {
+          fill = rgbaMemo.get(o.hex);
+          if (!fill) {
+            fill = hexToRgba(o.hex, perCellAlpha);
+            rgbaMemo.set(o.hex, fill);
+          }
+        }
+        ctx.fillStyle = fill;
+        ctx.fillRect(px, py, Math.floor((cx + o.dx + 1) * cellSize) - px, Math.floor((cy + o.dy + 1) * cellSize) - py);
+      }
     }
   } else {
     ctx.fillStyle = fillColor;
-    for (const o of offsets) {
-      const px = Math.floor((cx + o.dx) * cellSize);
-      const py = Math.floor((cy + o.dy) * cellSize);
-      ctx.fillRect(px, py, Math.floor((cx + o.dx + 1) * cellSize) - px, Math.floor((cy + o.dy + 1) * cellSize) - py);
+    for (let i = 0; i < rowRuns.length; i += 3) {
+      const py = Math.floor((cy + rowRuns[i]) * cellSize);
+      const py2 = Math.floor((cy + rowRuns[i] + 1) * cellSize);
+      const px = Math.floor((cx + rowRuns[i + 1]) * cellSize);
+      const px2 = Math.floor((cx + rowRuns[i + 2]) * cellSize);
+      ctx.fillRect(px, py, px2 - px, py2 - py);
     }
   }
   ctx.beginPath();
-  for (const o of offsets) {
-    const x0 = Math.floor((cx + o.dx) * cellSize);
-    const x1 = Math.floor((cx + o.dx + 1) * cellSize);
-    const y0 = Math.floor((cy + o.dy) * cellSize);
-    const y1 = Math.floor((cy + o.dy + 1) * cellSize);
-    const kUp = ((o.dx + 2048) & 0xfff) | (((o.dy + 2047) & 0xfff) << 12);
-    const kDn = ((o.dx + 2048) & 0xfff) | (((o.dy + 2049) & 0xfff) << 12);
-    const kLt = ((o.dx + 2047) & 0xfff) | (((o.dy + 2048) & 0xfff) << 12);
-    const kRt = ((o.dx + 2049) & 0xfff) | (((o.dy + 2048) & 0xfff) << 12);
-    if (!cellSet.has(kUp)) { ctx.moveTo(x0, y0 + 0.5); ctx.lineTo(x1, y0 + 0.5); }
-    if (!cellSet.has(kDn)) { ctx.moveTo(x0, y1 - 0.5); ctx.lineTo(x1, y1 - 0.5); }
-    if (!cellSet.has(kLt)) { ctx.moveTo(x0 + 0.5, y0); ctx.lineTo(x0 + 0.5, y1); }
-    if (!cellSet.has(kRt)) { ctx.moveTo(x1 - 0.5, y0); ctx.lineTo(x1 - 0.5, y1); }
+  for (let i = 0; i < hEdges.length; i += 4) {
+    const py = Math.floor((cy + hEdges[i]) * cellSize) + (hEdges[i + 3] ? -0.5 : 0.5);
+    ctx.moveTo(Math.floor((cx + hEdges[i + 1]) * cellSize), py);
+    ctx.lineTo(Math.floor((cx + hEdges[i + 2]) * cellSize), py);
+  }
+  for (let i = 0; i < vEdges.length; i += 4) {
+    const px = Math.floor((cx + vEdges[i]) * cellSize) + (vEdges[i + 3] ? -0.5 : 0.5);
+    ctx.moveTo(px, Math.floor((cy + vEdges[i + 1]) * cellSize));
+    ctx.lineTo(px, Math.floor((cy + vEdges[i + 2]) * cellSize));
   }
   if (dashed) ctx.setLineDash([Math.max(2, 4 / scale), Math.max(2, 3 / scale)]);
   ctx.strokeStyle = outerShadow;
@@ -515,13 +685,7 @@ export function drawPixelCursorOverlay(ctx, cellSize, zoom) {
   const hasPattern = activePat !== "solid";
   const areaFillColor = hasPattern ? "transparent" : fillColor;
   const useCustomOriginalColors = Boolean(customOffsets && state.customBrushMode !== "tint");
-  const customUniformHex = useCustomOriginalColors && customOffsets
-    ? (() => {
-        const first = customOffsets[0]?.hex;
-        if (!first) return null;
-        return customOffsets.every((o) => o.hex === first) ? first : null;
-      })()
-    : null;
+  const customUniformHex = useCustomOriginalColors && customOffsets ? (customOffsets._uniformHex || null) : null;
   const customStrokeColor = useCustomOriginalColors
     ? hexToRgba(customUniformHex || cfg.color || "#f4f4f5", opacity)
     : strokeColor;

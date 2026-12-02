@@ -15,6 +15,11 @@ import {
 import { renderAll, markActiveLayerDirtyPixel, markActiveLayerDirtyRect, markActiveLayerDirtyFull } from "../canvas/canvas.js";
 import { getBrushShapeOffsets, matchesBrushPattern } from "./customBrushCore.js";
 import {
+  getCompiledCustomBrush,
+  stampCompiledBrushAtCore,
+  stampCompiledBrushPathCore,
+} from "./customBrushStampCore.js";
+import {
   getActiveRegion,
   isInsideSelection,
   cloneSelection,
@@ -109,57 +114,41 @@ export function getBrushOffsets(size = state.brushSize) {
  * @param {number} colorIndex
  * @param {number} [brushSize=state.brushSize]
  */
-function resolveColorIndexForHex(hex) {
-  const norm = String(hex || "").toLowerCase();
-  for (const [k, v] of Object.entries(state.paletteMap)) {
-    const num = Number(k);
-    if (num > 0 && v && v.toLowerCase() === norm) return num;
+const BRUSH_PATTERN_TOOLS = new Set(["pencil", "line", "rect", "circle", "triangle", "polygon", "contour"]);
+
+let cachedBrushListRef = null;
+let cachedBrushId = null;
+let cachedBrushRef = null;
+
+/**
+ * Devuelve el pincel personalizado activo con caché O(1) (evita `.find()` en cada punto de trazo).
+ * @returns {any | null}
+ */
+export function getActiveCustomBrushCached() {
+  const id = state.activeCustomBrushId;
+  if (!id) return null;
+  const list = state.customBrushes;
+  if (!Array.isArray(list) || list.length === 0) return null;
+  if (list === cachedBrushListRef && id === cachedBrushId && cachedBrushRef && cachedBrushRef.id === id) {
+    return cachedBrushRef;
   }
-  const existingKeys = Object.keys(state.paletteMap).map(Number).filter((n) => n > 0);
-  const nextIdx = existingKeys.length ? Math.max(...existingKeys) + 1 : 1;
-  state.paletteMap[nextIdx] = norm;
-  return nextIdx;
+  const found = list.find((b) => b.id === id) || null;
+  cachedBrushListRef = list;
+  cachedBrushId = id;
+  cachedBrushRef = found;
+  return found;
 }
 
-const BRUSH_PATTERN_TOOLS = new Set(["pencil", "line", "rect", "circle", "triangle", "polygon", "contour"]);
-const scaledCustomBrushCache = new Map();
-
-function getScaledCustomBrushStamp(brush, targetSize) {
-  const bw = Math.max(1, Number(brush.w) || 1);
-  const bh = Math.max(1, Number(brush.h) || 1);
-  const nativeSize = Math.max(bw, bh);
-  const key = `${brush.id || ""}:${bw}x${bh}:${brush.pixels.length}:${targetSize}`;
-  const cached = scaledCustomBrushCache.get(key);
-  if (cached) return cached;
-
-  const halfSrcW = Math.floor(bw / 2);
-  const halfSrcH = Math.floor(bh / 2);
-  const srcGrid = new Array(bw * bh).fill(null);
-  for (const p of brush.pixels) {
-    const sx = p.dx + halfSrcW;
-    const sy = p.dy + halfSrcH;
-    if (sx >= 0 && sx < bw && sy >= 0 && sy < bh) {
-      srcGrid[sy * bw + sx] = p.hex;
-    }
-  }
-
-  const scale = targetSize / nativeSize;
-  const dstW = Math.max(1, Math.round(bw * scale));
-  const dstH = Math.max(1, Math.round(bh * scale));
-  const halfDstW = Math.floor(dstW / 2);
-  const halfDstH = Math.floor(dstH / 2);
-  const out = [];
-  for (let dy = 0; dy < dstH; dy++) {
-    const sy = Math.min(bh - 1, Math.floor((dy / dstH) * bh));
-    for (let dx = 0; dx < dstW; dx++) {
-      const sx = Math.min(bw - 1, Math.floor((dx / dstW) * bw));
-      const hex = srcGrid[sy * bw + sx];
-      if (hex) out.push({ dx: dx - halfDstW, dy: dy - halfDstH, hex });
-    }
-  }
-  if (scaledCustomBrushCache.size > 32) scaledCustomBrushCache.clear();
-  scaledCustomBrushCache.set(key, out);
-  return out;
+/**
+ * Indica si la herramienta actual está pintando con un pincel personalizado activo.
+ * @returns {boolean}
+ */
+export function isActiveCustomBrushDrawing() {
+  return Boolean(
+    BRUSH_PATTERN_TOOLS.has(state.currentTool) &&
+      state.activeCustomBrushId &&
+      getActiveCustomBrushCached()?.pixels?.length,
+  );
 }
 
 /**
@@ -173,19 +162,33 @@ export function plotBrushWithMirror(cx, cy, colorIndex, brushSize = state.brushS
   const allowBrushPattern = BRUSH_PATTERN_TOOLS.has(state.currentTool);
 
   if (allowBrushPattern && state.activeCustomBrushId) {
-    const brush = (state.customBrushes || []).find((b) => b.id === state.activeCustomBrushId);
+    const brush = getActiveCustomBrushCached();
     if (brush?.pixels?.length) {
       const useOrigColor = colorIndex !== 0 && state.customBrushMode === "color";
       const bw = Math.max(1, Number(brush.w) || 1);
       const bh = Math.max(1, Number(brush.h) || 1);
       const nativeSize = Math.max(bw, bh);
       const targetSize = Math.max(1, Math.round(Number(brushSize) || nativeSize));
-
-      const stamp = targetSize === nativeSize ? brush.pixels : getScaledCustomBrushStamp(brush, targetSize);
-      for (let i = 0; i < stamp.length; i++) {
-        const p = stamp[i];
-        const idx = useOrigColor ? resolveColorIndexForHex(p.hex) : colorIndex;
-        plotWithMirror(cx + p.dx, cy + p.dy, idx);
+      const compiled = getCompiledCustomBrush(brush, targetSize, state.paletteMap, useOrigColor);
+      const { w, h } = getGridDims();
+      const tiled = state.tiledMode || "none";
+      const dirtyRects = stampCompiledBrushAtCore({
+        grid: state.grid,
+        gw: w,
+        gh: h,
+        cx,
+        cy,
+        compiled,
+        colorIndex,
+        useOrigColor,
+        transforms: getSymmetryTransforms(w, h),
+        selection: state.selection,
+        tileX: tiled === "x" || tiled === "both",
+        tileY: tiled === "y" || tiled === "both",
+      });
+      for (let i = 0; i < dirtyRects.length; i++) {
+        const r = dirtyRects[i];
+        markActiveLayerDirtyRect(r[0], r[1], r[2], r[3]);
       }
       return;
     }
@@ -312,6 +315,56 @@ export function plotBrushWithMirror(cx, cy, colorIndex, brushSize = state.brushS
         plotWithMirror(px, py, colorIndex);
       }
     }
+  }
+}
+
+/**
+ * Estampa una trayectoria completa de `pointCount` puntos `(pointsX, pointsY)` usando el motor
+ * batch de pincel personalizado cuando hay uno activo, o `plotBrushWithMirror` como fallback.
+ * @param {Int32Array | number[]} pointsX
+ * @param {Int32Array | number[]} pointsY
+ * @param {number} pointCount
+ * @param {number} colorIndex
+ * @param {number} [brushSize=state.brushSize]
+ */
+export function plotBrushPathWithMirror(pointsX, pointsY, pointCount, colorIndex, brushSize = state.brushSize) {
+  if (pointCount <= 0) return;
+  const allowBrushPattern = BRUSH_PATTERN_TOOLS.has(state.currentTool);
+  if (allowBrushPattern && state.activeCustomBrushId) {
+    const brush = getActiveCustomBrushCached();
+    if (brush?.pixels?.length) {
+      const useOrigColor = colorIndex !== 0 && state.customBrushMode === "color";
+      const bw = Math.max(1, Number(brush.w) || 1);
+      const bh = Math.max(1, Number(brush.h) || 1);
+      const nativeSize = Math.max(bw, bh);
+      const targetSize = Math.max(1, Math.round(Number(brushSize) || nativeSize));
+      const compiled = getCompiledCustomBrush(brush, targetSize, state.paletteMap, useOrigColor);
+      const { w, h } = getGridDims();
+      const tiled = state.tiledMode || "none";
+      const dirtyRects = stampCompiledBrushPathCore({
+        grid: state.grid,
+        gw: w,
+        gh: h,
+        pointsX,
+        pointsY,
+        pointCount,
+        compiled,
+        colorIndex,
+        useOrigColor,
+        transforms: getSymmetryTransforms(w, h),
+        selection: state.selection,
+        tileX: tiled === "x" || tiled === "both",
+        tileY: tiled === "y" || tiled === "both",
+      });
+      for (let i = 0; i < dirtyRects.length; i++) {
+        const r = dirtyRects[i];
+        markActiveLayerDirtyRect(r[0], r[1], r[2], r[3]);
+      }
+      return;
+    }
+  }
+  for (let i = 0; i < pointCount; i++) {
+    plotBrushWithMirror(pointsX[i], pointsY[i], colorIndex, brushSize);
   }
 }
 

@@ -10,6 +10,7 @@ import {
   restoreSessionDirty,
   resetTileSnapshotSession,
 } from "./previewPatchCore.js";
+import { getActiveCustomBrushCached } from "./tools.js";
 
 // --- HELPERS COMUNES DE ESTRATEGIAS (SIN ACCESO AL DOM) ---
 /**
@@ -84,19 +85,19 @@ export function resolveShapeBox(start, x, y, event) {
  */
 export function getActiveStampPad(brushSize = state.brushSize) {
   let effective = Math.max(1, Math.round(Number(brushSize) || 1));
-  if (state.activeCustomBrushId && Array.isArray(state.customBrushes)) {
-    const brush = state.customBrushes.find((b) => b.id === state.activeCustomBrushId);
-    if (brush) {
-      effective = Math.max(effective, Number(brush.w) || 1, Number(brush.h) || 1);
-    }
+  const brush = getActiveCustomBrushCached();
+  if (brush) {
+    effective = Math.max(effective, Number(brush.w) || 1, Number(brush.h) || 1);
   }
   return Math.ceil(effective / 2) + 2;
 }
 
 /**
  * Fábrica de estrategias para formas geométricas con preview en vivo (Línea / Rectángulo).
+ * @param {Function} drawFn
+ * @param {{ hollowPerimeterBackup?: boolean }} [options]
  */
-export function createShapeStrategy(drawFn) {
+export function createShapeStrategy(drawFn, { hollowPerimeterBackup = false } = {}) {
   let start = null;
   let session = null;
   let lastKey = "";
@@ -107,18 +108,19 @@ export function createShapeStrategy(drawFn) {
     const tileX = tiled === "x" || tiled === "both";
     const tileY = tiled === "y" || tiled === "both";
     const pad = filled ? 2 : getActiveStampPad(state.brushSize);
-    backupSymmetryBox(
-      session,
-      state.grid,
-      Math.min(box.x0, box.x1),
-      Math.min(box.y0, box.y1),
-      Math.max(box.x0, box.x1),
-      Math.max(box.y0, box.y1),
-      pad,
-      getSymmetryTransforms(w, h),
-      tileX,
-      tileY,
-    );
+    const minX = Math.min(box.x0, box.x1);
+    const minY = Math.min(box.y0, box.y1);
+    const maxX = Math.max(box.x0, box.x1);
+    const maxY = Math.max(box.y0, box.y1);
+    const transforms = getSymmetryTransforms(w, h);
+    if (hollowPerimeterBackup && !filled && maxX - minX > 128 && maxY - minY > 128) {
+      backupSymmetryBox(session, state.grid, minX, minY, maxX, minY, pad, transforms, tileX, tileY);
+      backupSymmetryBox(session, state.grid, minX, maxY, maxX, maxY, pad, transforms, tileX, tileY);
+      backupSymmetryBox(session, state.grid, minX, minY, minX, maxY, pad, transforms, tileX, tileY);
+      backupSymmetryBox(session, state.grid, maxX, minY, maxX, maxY, pad, transforms, tileX, tileY);
+      return;
+    }
+    backupSymmetryBox(session, state.grid, minX, minY, maxX, maxY, pad, transforms, tileX, tileY);
   };
 
   return {

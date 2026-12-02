@@ -13,7 +13,12 @@ import {
   subscribe,
 } from "../core/state.js";
 import { renderAll, markActiveLayerDirtyRect } from "../canvas/canvas.js";
-import { plotBrushWithMirror, traceBresenhamPoints } from "./tools.js";
+import {
+  plotBrushWithMirror,
+  plotBrushPathWithMirror,
+  isActiveCustomBrushDrawing,
+  traceBresenhamPoints,
+} from "./tools.js";
 import { drawPixelPolygon } from "./shapes.js";
 import { isPointNearVertex, snapPolygonAngle45 } from "./polygonGeometry.js";
 import { setStatus } from "../ui/index.js";
@@ -279,6 +284,22 @@ export function createContourStrategy() {
     }
     if (last.x === tx && last.y === ty) return false;
     backupBox(last.x, last.y, tx, ty);
+    if (isActiveCustomBrushDrawing()) {
+      const segX = [];
+      const segY = [];
+      traceBresenhamPoints(last.x, last.y, tx, ty, (cx, cy) => {
+        if (cx !== last.x || cy !== last.y) {
+          points.push({ x: cx, y: cy });
+          trackPoint(cx, cy);
+          segX.push(cx);
+          segY.push(cy);
+        }
+      });
+      if (segX.length > 0) {
+        plotBrushPathWithMirror(segX, segY, segX.length, strokeColor, state.brushSize);
+      }
+      return true;
+    }
     traceBresenhamPoints(last.x, last.y, tx, ty, (cx, cy) => {
       if (cx !== last.x || cy !== last.y) {
         points.push({ x: cx, y: cy });
@@ -330,14 +351,31 @@ export function createContourStrategy() {
     onUp() {
       state.polygonPreview = null;
       if (session && points.length > 0) {
-        restoreSessionDirty(session, state.grid, markActiveLayerDirtyRect);
-        drawPixelPolygon(
-          points,
-          strokeColor,
-          shouldFillPolygons(),
-          state.brushSize,
-          "solid",
-        );
+        const filled = shouldFillPolygons();
+        if (!filled && points.length >= 2) {
+          const first = points[0];
+          const last = points[points.length - 1];
+          if (first.x !== last.x || first.y !== last.y) {
+            backupBox(last.x, last.y, first.x, first.y);
+            const closeX = [];
+            const closeY = [];
+            traceBresenhamPoints(last.x, last.y, first.x, first.y, (cx, cy) => {
+              closeX.push(cx);
+              closeY.push(cy);
+            });
+            plotBrushPathWithMirror(closeX, closeY, closeX.length, strokeColor, state.brushSize);
+          }
+          state.isDirtySinceImport = true;
+        } else {
+          restoreSessionDirty(session, state.grid, markActiveLayerDirtyRect);
+          drawPixelPolygon(
+            points,
+            strokeColor,
+            filled,
+            state.brushSize,
+            "solid",
+          );
+        }
         commitLayerHistoryDelta();
         setStatus({ key: "log.contour_applied" }, false, "pixel");
       }

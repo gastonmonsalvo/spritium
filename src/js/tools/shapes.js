@@ -7,8 +7,61 @@
 
 import { state, getGridDims, getSymmetryTransforms } from "../core/state.js";
 import { markActiveLayerDirtyRect } from "../canvas/canvas.js";
-import { plotWithMirror, plotBrushWithMirror, traceBresenhamPoints, isInsideSelection } from "./tools.js";
+import {
+  plotWithMirror,
+  plotBrushWithMirror,
+  plotBrushPathWithMirror,
+  isActiveCustomBrushDrawing,
+  traceBresenhamPoints,
+  isInsideSelection,
+} from "./tools.js";
 import { normalizePolygonVertices, forEachPolygonSpan } from "./polygonGeometry.js";
+
+let scratchPathX = new Int32Array(2048);
+let scratchPathY = new Int32Array(2048);
+let scratchPathLen = 0;
+
+function resetScratchPath() {
+  scratchPathLen = 0;
+}
+
+function pushScratchPt(x, y) {
+  if (scratchPathLen > 0 && scratchPathX[scratchPathLen - 1] === x && scratchPathY[scratchPathLen - 1] === y) {
+    return;
+  }
+  if (scratchPathLen >= scratchPathX.length) {
+    const nextCap = scratchPathX.length * 2;
+    const nx = new Int32Array(nextCap);
+    const ny = new Int32Array(nextCap);
+    nx.set(scratchPathX);
+    ny.set(scratchPathY);
+    scratchPathX = nx;
+    scratchPathY = ny;
+  }
+  scratchPathX[scratchPathLen] = x;
+  scratchPathY[scratchPathLen] = y;
+  scratchPathLen += 1;
+}
+
+function appendStyledLineToScratch(x0, y0, x1, y1, thickness, style) {
+  if (!style || style === "solid") {
+    traceBresenhamPoints(x0, y0, x1, y1, pushScratchPt);
+    return;
+  }
+  let step = 0;
+  traceBresenhamPoints(x0, y0, x1, y1, (cx, cy) => {
+    if (shouldPlotPatternStep(step++, style, thickness)) {
+      pushScratchPt(cx, cy);
+    }
+  });
+}
+
+function flushScratchPath(colorIndex, thickness) {
+  if (scratchPathLen > 0) {
+    plotBrushPathWithMirror(scratchPathX, scratchPathY, scratchPathLen, colorIndex, thickness);
+    scratchPathLen = 0;
+  }
+}
 
 /**
  * Traza un segmento horizontal `[x0..x1]` en la fila `py` aplicando simetría y dirty-rect por rama.
@@ -145,6 +198,13 @@ export function drawBresenhamLine(x0, y0, x1, y1, colorIndex, thickness = 1) {
  * Traza una línea recta con estilo configurable (solid, dotted, dashed, dashdot).
  */
 export function drawStyledLine(x0, y0, x1, y1, colorIndex, thickness = 1, style = "solid") {
+  if (isActiveCustomBrushDrawing()) {
+    resetScratchPath();
+    appendStyledLineToScratch(x0, y0, x1, y1, thickness, style);
+    flushScratchPath(colorIndex, thickness);
+    state.isDirtySinceImport = true;
+    return;
+  }
   if (style === "solid") {
     drawBresenhamLine(x0, y0, x1, y1, colorIndex, thickness);
     return;
@@ -225,12 +285,16 @@ export function drawBezierCurve(
   let lastPlottedX = null;
   let lastPlottedY = null;
 
+  const useBatchPath = isActiveCustomBrushDrawing();
+  if (useBatchPath) resetScratchPath();
+
   const plotPoint = (gx, gy) => {
     if (gx === lastPlottedX && gy === lastPlottedY) return;
     lastPlottedX = gx;
     lastPlottedY = gy;
     if (shouldPlotPatternStep(step++, style, thickness)) {
-      plotBrushWithMirror(gx, gy, colorIndex, thickness);
+      if (useBatchPath) pushScratchPt(gx, gy);
+      else plotBrushWithMirror(gx, gy, colorIndex, thickness);
     }
   };
 
@@ -248,6 +312,7 @@ export function drawBezierCurve(
     prevY = by;
   }
 
+  if (useBatchPath) flushScratchPath(colorIndex, thickness);
   state.isDirtySinceImport = true;
 }
 
@@ -276,6 +341,16 @@ export function drawPixelRect(x0, y0, x1, y1, colorIndex, filled = false, thickn
   const maxY = Math.max(y0, y1);
 
   if (!filled) {
+    if (isActiveCustomBrushDrawing()) {
+      resetScratchPath();
+      appendStyledLineToScratch(minX, minY, maxX, minY, thickness, style);
+      appendStyledLineToScratch(maxX, minY, maxX, maxY, thickness, style);
+      appendStyledLineToScratch(maxX, maxY, minX, maxY, thickness, style);
+      appendStyledLineToScratch(minX, maxY, minX, minY, thickness, style);
+      flushScratchPath(colorIndex, thickness);
+      state.isDirtySinceImport = true;
+      return;
+    }
     drawStyledLine(minX, minY, maxX, minY, colorIndex, thickness, style);
     drawStyledLine(maxX, minY, maxX, maxY, colorIndex, thickness, style);
     drawStyledLine(maxX, maxY, minX, maxY, colorIndex, thickness, style);
@@ -316,6 +391,8 @@ export function drawMidpointCircle(cx, cy, radius, colorIndex, filled = false, t
   let y = 0;
   let err = 1 - x;
   const styledOutline = !filled && style && style !== "solid";
+  const useBatchPath = !filled && isActiveCustomBrushDrawing();
+  if (useBatchPath && !styledOutline) resetScratchPath();
   const ringPts = styledOutline ? new Map() : null;
 
   const addRingPt = (px, py) => {
@@ -336,6 +413,15 @@ export function drawMidpointCircle(cx, cy, radius, colorIndex, filled = false, t
       addRingPt(cx - y, cy + x);
       addRingPt(cx + y, cy - x);
       addRingPt(cx - y, cy - x);
+    } else if (useBatchPath) {
+      pushScratchPt(cx + x, cy + y);
+      pushScratchPt(cx - x, cy + y);
+      pushScratchPt(cx + x, cy - y);
+      pushScratchPt(cx - x, cy - y);
+      pushScratchPt(cx + y, cy + x);
+      pushScratchPt(cx - y, cy + x);
+      pushScratchPt(cx + y, cy - x);
+      pushScratchPt(cx - y, cy - x);
     } else {
       plotBrushWithMirror(cx + x, cy + y, colorIndex, thickness);
       plotBrushWithMirror(cx - x, cy + y, colorIndex, thickness);
@@ -357,11 +443,16 @@ export function drawMidpointCircle(cx, cy, radius, colorIndex, filled = false, t
 
   if (styledOutline) {
     const sorted = Array.from(ringPts.values()).sort((a, b) => a.angle - b.angle);
+    if (useBatchPath) resetScratchPath();
     for (let i = 0; i < sorted.length; i++) {
       if (shouldPlotPatternStep(i, style, thickness)) {
-        plotBrushWithMirror(sorted[i].x, sorted[i].y, colorIndex, thickness);
+        if (useBatchPath) pushScratchPt(sorted[i].x, sorted[i].y);
+        else plotBrushWithMirror(sorted[i].x, sorted[i].y, colorIndex, thickness);
       }
     }
+    if (useBatchPath) flushScratchPath(colorIndex, thickness);
+  } else if (useBatchPath) {
+    flushScratchPath(colorIndex, thickness);
   }
   state.isDirtySinceImport = true;
 }
@@ -401,6 +492,8 @@ export function drawMidpointEllipse(x0, y0, x1, y1, colorIndex, filled = false, 
   const cx = (x0 + x1) / 2;
   const cy = (y0 + y1) / 2;
   const styledOutline = !filled && style && style !== "solid";
+  const useBatchPath = !filled && isActiveCustomBrushDrawing();
+  if (useBatchPath && !styledOutline) resetScratchPath();
   const ringPts = styledOutline ? new Map() : null;
   const rowSpans = filled ? new Map() : null;
 
@@ -415,6 +508,8 @@ export function drawMidpointEllipse(x0, y0, x1, y1, colorIndex, filled = false, 
     } else if (styledOutline) {
       const key = (py + 32768) * 65536 + (px + 32768);
       if (!ringPts.has(key)) ringPts.set(key, { x: px, y: py, angle: Math.atan2(py - cy, px - cx) });
+    } else if (useBatchPath) {
+      pushScratchPt(px, py);
     } else {
       plotBrushWithMirror(px, py, colorIndex, thickness);
     }
@@ -443,11 +538,16 @@ export function drawMidpointEllipse(x0, y0, x1, y1, colorIndex, filled = false, 
     }
   } else if (styledOutline) {
     const sorted = Array.from(ringPts.values()).sort((p, q) => p.angle - q.angle);
+    if (useBatchPath) resetScratchPath();
     for (let i = 0; i < sorted.length; i++) {
       if (shouldPlotPatternStep(i, style, thickness)) {
-        plotBrushWithMirror(sorted[i].x, sorted[i].y, colorIndex, thickness);
+        if (useBatchPath) pushScratchPt(sorted[i].x, sorted[i].y);
+        else plotBrushWithMirror(sorted[i].x, sorted[i].y, colorIndex, thickness);
       }
     }
+    if (useBatchPath) flushScratchPath(colorIndex, thickness);
+  } else if (useBatchPath) {
+    flushScratchPath(colorIndex, thickness);
   }
   state.isDirtySinceImport = true;
 }
@@ -475,6 +575,15 @@ export function drawPixelTriangle(x0, y0, x1, y1, colorIndex, filled = false, th
   const baseY = invertY ? minY : maxY;
 
   if (!filled) {
+    if (isActiveCustomBrushDrawing()) {
+      resetScratchPath();
+      appendStyledLineToScratch(apexX, apexY, minX, baseY, thickness, style);
+      appendStyledLineToScratch(minX, baseY, maxX, baseY, thickness, style);
+      appendStyledLineToScratch(maxX, baseY, apexX, apexY, thickness, style);
+      flushScratchPath(colorIndex, thickness);
+      state.isDirtySinceImport = true;
+      return;
+    }
     drawStyledLine(apexX, apexY, minX, baseY, colorIndex, thickness, style);
     drawStyledLine(minX, baseY, maxX, baseY, colorIndex, thickness, style);
     drawStyledLine(maxX, baseY, apexX, apexY, colorIndex, thickness, style);
@@ -520,6 +629,17 @@ export function drawPixelPolygon(
 
   if (verts.length === 2 || !filled) {
     const edgeCount = verts.length === 2 ? 1 : verts.length;
+    if (isActiveCustomBrushDrawing()) {
+      resetScratchPath();
+      for (let i = 0; i < edgeCount; i++) {
+        const a = verts[i];
+        const b = verts[(i + 1) % verts.length];
+        appendStyledLineToScratch(a.x, a.y, b.x, b.y, thickness, style);
+      }
+      flushScratchPath(colorIndex, thickness);
+      state.isDirtySinceImport = true;
+      return true;
+    }
     for (let i = 0; i < edgeCount; i++) {
       const a = verts[i];
       const b = verts[(i + 1) % verts.length];
@@ -537,10 +657,20 @@ export function drawPixelPolygon(
     { includeOutline: true },
   );
   if ((thickness || 1) > 1) {
-    for (let i = 0; i < verts.length; i++) {
-      const a = verts[i];
-      const b = verts[(i + 1) % verts.length];
-      drawStyledLine(a.x, a.y, b.x, b.y, colorIndex, thickness, "solid");
+    if (isActiveCustomBrushDrawing()) {
+      resetScratchPath();
+      for (let i = 0; i < verts.length; i++) {
+        const a = verts[i];
+        const b = verts[(i + 1) % verts.length];
+        appendStyledLineToScratch(a.x, a.y, b.x, b.y, thickness, "solid");
+      }
+      flushScratchPath(colorIndex, thickness);
+    } else {
+      for (let i = 0; i < verts.length; i++) {
+        const a = verts[i];
+        const b = verts[(i + 1) % verts.length];
+        drawStyledLine(a.x, a.y, b.x, b.y, colorIndex, thickness, "solid");
+      }
     }
   }
   state.isDirtySinceImport = true;

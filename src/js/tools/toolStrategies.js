@@ -18,6 +18,8 @@ import {
   pickColorAt,
   plotWithMirror,
   plotBrushWithMirror,
+  plotBrushPathWithMirror,
+  isActiveCustomBrushDrawing,
   traceBresenhamPoints,
   removeConnectedColor,
   replaceColorInActiveLayer,
@@ -39,7 +41,13 @@ import {
   drawPixelTriangle,
 } from "./shapes.js";
 import { translateFromSnapshot, computeSnappedDelta } from "./transforms.js";
-import { findShadedColorIndex } from "../core/color.js";
+import { getShadingLut } from "../core/color.js";
+import {
+  createShadingStrokeSession,
+  beginShadingStroke,
+  getDirectionalBrushDelta,
+  applyShadingCellsCore,
+} from "./shadingCore.js";
 import { setStatus, restorePreviousToolAfterEyedropper } from "../ui/index.js";
 import { highlightCurrentSwatch } from "../workspace/paletteManager.js";
 import {
@@ -178,9 +186,19 @@ const strokeStrategy = (() => {
       }
       if (lastPt && (lastPt.x !== x || lastPt.y !== y)) {
         const col = resolveStrokeColor(button);
-        traceBresenhamPoints(lastPt.x, lastPt.y, x, y, (px, py) => {
-          plotBrushWithMirror(px, py, col, state.brushSize);
-        });
+        if (isActiveCustomBrushDrawing()) {
+          const xs = [];
+          const ys = [];
+          traceBresenhamPoints(lastPt.x, lastPt.y, x, y, (px, py) => {
+            xs.push(px);
+            ys.push(py);
+          });
+          plotBrushPathWithMirror(xs, ys, xs.length, col, state.brushSize);
+        } else {
+          traceBresenhamPoints(lastPt.x, lastPt.y, x, y, (px, py) => {
+            plotBrushWithMirror(px, py, col, state.brushSize);
+          });
+        }
         lastPt = { x, y };
         state.isDirtySinceImport = true;
         renderAll();
@@ -197,43 +215,49 @@ const strokeStrategy = (() => {
 })();
 
 const shadingStrategy = (() => {
-  let visited = new Set();
+  const strokeSession = createShadingStrokeSession(0, 0);
   let lastPt = null;
+  let activeLut = null;
+  let activeTransforms = null;
+  let activeDelta = null;
+  let activeGw = 0;
+  let activeGh = 0;
+  let activeTileX = false;
+  let activeTileY = false;
 
-  const shadeCell = (px, py, dir, gw, gh) => {
-    if (px < 0 || px >= gw || py < 0 || py >= gh) return false;
-    if (!isInsideSelection(px, py)) return false;
-    const key = `${px},${py}`;
-    if (visited.has(key)) return false;
-    visited.add(key);
-
-    const curIdx = state.grid[py]?.[px];
-    if (!curIdx || curIdx === 0) return false;
-    const nextIdx = findShadedColorIndex(curIdx, state.paletteMap, dir);
-    if (nextIdx !== curIdx) {
-      state.grid[py][px] = nextIdx;
-      markActiveLayerDirtyPixel(px, py);
-      return true;
-    }
-    return false;
-  };
-
-  const shadeStampAt = (cx, cy, button) => {
+  const prepareStrokeContext = (button) => {
     const { w: gw, h: gh } = getGridDims();
     const size = Math.max(1, Math.min(256, Math.round(Number(state.brushSize) || 1)));
-    const offsets = getBrushShapeOffsets(size, state.brushShape || "square");
     const dir = button === 2 ? -1 : 1;
-    const sym = isSymmetryActive();
-    let changed = false;
+    const tiled = state.tiledMode || "none";
+    activeGw = gw;
+    activeGh = gh;
+    activeTileX = tiled === "x" || tiled === "both";
+    activeTileY = tiled === "y" || tiled === "both";
+    activeLut = getShadingLut(state.paletteMap, dir);
+    activeTransforms = getSymmetryTransforms(gw, gh);
+    activeDelta = getDirectionalBrushDelta(size, state.brushShape || "square");
+  };
 
-    for (let i = 0; i < offsets.length; i++) {
-      const [dx, dy] = offsets[i];
-      const bx = cx + dx;
-      const by = cy + dy;
-      const pts = sym ? getSymmetryPoints(bx, by, gw, gh) : [[bx, by]];
-      for (const [sx, sy] of pts) {
-        if (shadeCell(sx, sy, dir, gw, gh)) changed = true;
-      }
+  const applyAt = (cx, cy, dxArr, dyArr) => {
+    const { changed, dirtyRects } = applyShadingCellsCore({
+      grid: state.grid,
+      gw: activeGw,
+      gh: activeGh,
+      cx,
+      cy,
+      dxArr,
+      dyArr,
+      transforms: activeTransforms,
+      lut: activeLut,
+      selection: state.selection,
+      tileX: activeTileX,
+      tileY: activeTileY,
+      session: strokeSession,
+    });
+    for (let i = 0; i < dirtyRects.length; i++) {
+      const r = dirtyRects[i];
+      markActiveLayerDirtyRect(r[0], r[1], r[2], r[3]);
     }
     if (changed) state.isDirtySinceImport = true;
     return changed;
@@ -242,26 +266,44 @@ const shadingStrategy = (() => {
   return {
     onDown({ x, y, button }) {
       if (button !== 0 && button !== 2) return;
-      visited = new Set();
+      prepareStrokeContext(button);
+      beginShadingStroke(strokeSession, activeGw, activeGh);
       lastPt = { x, y };
       pushLayerState();
-      if (shadeStampAt(x, y, button)) renderAll();
+      if (applyAt(x, y, activeDelta.fullDx, activeDelta.fullDy)) renderAll();
     },
     onMove({ x, y, button }) {
-      if (!lastPt) {
-        if (shadeStampAt(x, y, button)) renderAll();
+      if (!lastPt || !activeLut || !activeDelta) {
+        prepareStrokeContext(button);
+        beginShadingStroke(strokeSession, activeGw, activeGh);
+        lastPt = { x, y };
+        if (applyAt(x, y, activeDelta.fullDx, activeDelta.fullDy)) renderAll();
         return;
       }
       let changed = false;
-      traceBresenhamPoints(lastPt.x, lastPt.y, x, y, (px, py) => {
-        if (shadeStampAt(px, py, button)) changed = true;
+      let prevX = lastPt.x;
+      let prevY = lastPt.y;
+      traceBresenhamPoints(prevX, prevY, x, y, (px, py) => {
+        const sx = px - prevX;
+        const sy = py - prevY;
+        if (sx === 0 && sy === 0) return;
+        const stepDelta =
+          sx >= -1 && sx <= 1 && sy >= -1 && sy <= 1
+            ? activeDelta.steps[(sx + 1) * 3 + (sy + 1)]
+            : { dx: activeDelta.fullDx, dy: activeDelta.fullDy };
+        if (applyAt(px, py, stepDelta.dx, stepDelta.dy)) changed = true;
+        prevX = px;
+        prevY = py;
       });
       lastPt = { x, y };
       if (changed) renderAll();
     },
     onUp() {
-      visited.clear();
+      commitLayerHistoryDelta();
       lastPt = null;
+      activeLut = null;
+      activeTransforms = null;
+      activeDelta = null;
     },
   };
 })();
@@ -774,8 +816,10 @@ export const TOOL_STRATEGIES = {
   jumble: filterBrushStrategy,
   noise: filterBrushStrategy,
   line: lineStrategy,
-  rect: createShapeStrategy(({ start, x, y }, col, filled) =>
-    drawPixelRect(start.x, start.y, x, y, col, filled, state.brushSize, state.lineStyle || "solid"),
+  rect: createShapeStrategy(
+    ({ start, x, y }, col, filled) =>
+      drawPixelRect(start.x, start.y, x, y, col, filled, state.brushSize, state.lineStyle || "solid"),
+    { hollowPerimeterBackup: true },
   ),
   circle: circleStrategy,
   triangle: createShapeStrategy(({ start, x, y }, col, filled) =>
