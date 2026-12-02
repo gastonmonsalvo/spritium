@@ -90,6 +90,7 @@ export async function resetAllUserConfig({ onPalettesChanged } = {}) {
   const confirmed = await showConfirmDialog({
     title: i18n.t("modal.confirm.title"),
     message: i18n.t("config.confirm_reset"),
+    variant: "danger",
   });
   if (!confirmed) {
     return;

@@ -257,6 +257,29 @@ body.theme-win98 .btn-primary {
   outline-offset: -4px;
 }
 
+body.theme-win98 .btn-danger {
+  background: #800000;
+  color: #ffffff;
+  border: 1px solid transparent;
+  border-radius: 0;
+  box-shadow: var(--win98-raised);
+  font-weight: 700;
+  outline: 1px dotted #ffffff;
+  outline-offset: -4px;
+}
+
+body.theme-win98 .btn-danger:hover {
+  background: #9e1414;
+  color: #ffffff;
+  border-color: transparent;
+}
+
+body.theme-win98 .btn-danger:active {
+  box-shadow: var(--win98-pressed);
+  background: #6b0000;
+  color: #ffffff;
+}
+
 body.theme-win98 .btn-subtle-success {
   background: #bac9ba;
   color: #004d00;

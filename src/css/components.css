@@ -217,6 +217,17 @@ button:disabled {
   border-color: var(--accent-primary-hover);
 }
 
+.btn-danger {
+  background: var(--btn-danger-bg);
+  color: var(--btn-danger-text);
+  border: 1px solid var(--btn-danger-border);
+}
+
+.btn-danger:hover {
+  background: var(--btn-danger-hover);
+  border-color: var(--btn-danger-hover);
+}
+
 .btn-subtle-accent {
   background: var(--accent-secondary-bg);
   color: var(--accent-secondary);

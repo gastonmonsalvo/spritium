@@ -2,7 +2,7 @@
  * toolsUI.js: Estado visual de herramientas, grosor, modo línea/curva y opciones contextuales.
  */
 
-import { state, notify } from "../core/state.js";
+import { state, getGridDims, notify, subscribe } from "../core/state.js";
 import { renderAll } from "../canvas/canvas.js";
 import { commitFreeTransform } from "../tools/freeTransform.js";
 import { setStatus, refreshIcons } from "./status.js";
@@ -11,8 +11,10 @@ import { getToolCursorCss } from "./cursors.js";
 import {
   TILEMAP_PLACE_TOOLS,
   BRUSH_SIZE_TOOLS,
+  LINE_STYLE_TOOLS,
   TOOL_BUTTON_IDS,
   computeMinBrushSize,
+  computeMaxBrushSize,
   computeBrushSizeStep,
   clampBrushSize,
   normalizeLineMode,
@@ -20,6 +22,9 @@ import {
   normalizeNoiseBrushMode,
   normalizeLineStyle,
 } from "../tools/toolStateCore.js";
+
+let lastSyncedBrushBoundsSig = "";
+let brushBoundsSubscribed = false;
 
 
 let lastPencilTool = "pencil";
@@ -76,7 +81,8 @@ export function getMinBrushSize() {
 }
 
 /**
- * Actualiza el grosor reutilizable (en px) respetando el mínimo de la herramienta/patrón activo.
+ * Actualiza el grosor reutilizable (en px) respetando el mínimo de la herramienta/patrón
+ * y el techo adaptativo al lado corto del lienzo activo.
  * @param {number} size
  * @param {boolean} [announce=true]
  */
@@ -87,13 +93,16 @@ export function setBrushSize(size, announce = true) {
     activeCustomBrushId: state.activeCustomBrushId,
     activeBrushPattern: state.activeBrushPattern,
   });
-  const clamped = clampBrushSize(size, minSize, step, state.brushSize);
+  const { w: gridW, h: gridH } = getGridDims();
+  const maxSize = computeMaxBrushSize({ gridW, gridH, minSize, step });
+  const clamped = clampBrushSize(size, minSize, step, state.brushSize, maxSize);
   state.brushSize = clamped;
+  lastSyncedBrushBoundsSig = `${gridW}x${gridH}|${minSize}|${step}`;
 
   const numInput = typeof document !== "undefined" ? document.getElementById("brushSizeNumber") : null;
   if (numInput) {
     numInput.min = String(minSize);
-    numInput.max = step === 2 ? "255" : "256";
+    numInput.max = String(maxSize);
     numInput.step = String(step);
     if (Number(numInput.value) !== clamped) {
       numInput.value = String(clamped);
@@ -101,14 +110,12 @@ export function setBrushSize(size, announce = true) {
   }
 
   const slider = typeof document !== "undefined" ? document.getElementById("brushSizeInput") : null;
-  const maxSlider = step === 2 ? 63 : 64;
-  const sliderVal = Math.min(maxSlider, clamped);
   if (slider) {
     slider.min = String(minSize);
-    slider.max = String(maxSlider);
+    slider.max = String(maxSize);
     slider.step = String(step);
-    if (Number(slider.value) !== sliderVal) {
-      slider.value = String(sliderVal);
+    if (Number(slider.value) !== clamped) {
+      slider.value = String(clamped);
     }
   }
 
@@ -117,6 +124,20 @@ export function setBrushSize(size, announce = true) {
   }
   notify("polygon:refreshPreview");
   if (state.showPixelCursor) renderAll();
+}
+
+function syncBrushSizeBoundsIfNeeded() {
+  if (typeof document === "undefined") return;
+  const minSize = getMinBrushSize();
+  const step = computeBrushSizeStep({
+    currentTool: state.currentTool,
+    activeCustomBrushId: state.activeCustomBrushId,
+    activeBrushPattern: state.activeBrushPattern,
+  });
+  const { w: gridW, h: gridH } = getGridDims();
+  const sig = `${gridW}x${gridH}|${minSize}|${step}`;
+  if (sig === lastSyncedBrushBoundsSig) return;
+  setBrushSize(state.brushSize, false);
 }
 
 /** Cambia el modo de la herramienta de línea (straight o curve).
@@ -222,7 +243,7 @@ export function updateToolOptionsUI(toolName = state.currentTool) {
     if (paintCanvas) paintCanvas.style.cursor = getToolCursorCss(toolName);
   }
   if (optLine) {
-    const showLineOpts = !inTilemapPlaceMode && (toolName === "line" || isShape || isPoly);
+    const showLineOpts = !inTilemapPlaceMode && LINE_STYLE_TOOLS.has(toolName);
     optLine.style.display = showLineOpts ? "flex" : "none";
     if (showLineOpts) {
       const mode = state.lineMode || "straight";
@@ -615,6 +636,14 @@ export function initToolOptionsControls() {
       setStatus({ key: state.magicContiguous ? "log.magic_contig" : "log.magic_global" });
     });
   }
+
+  if (!brushBoundsSubscribed) {
+    brushBoundsSubscribed = true;
+    subscribe("doc:changed", syncBrushSizeBoundsIfNeeded);
+    subscribe("history", syncBrushSizeBoundsIfNeeded);
+    subscribe("canvas:rendered", syncBrushSizeBoundsIfNeeded);
+  }
+  syncBrushSizeBoundsIfNeeded();
 }
 
 /**

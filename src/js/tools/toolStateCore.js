@@ -35,6 +35,10 @@ export const BRUSH_SIZE_TOOLS = new Set([
 
 export const SOLID_SHAPE_ONLY_TOOLS = new Set(["blur", "jumble", "noise", "shading"]);
 
+export const LINE_STYLE_TOOLS = new Set(["line", "rect", "circle", "triangle", "polygon"]);
+
+export const HARD_MAX_BRUSH_SIZE = 256;
+
 export const TOOL_MIN_BRUSH_SIZE = {
   spray: 3,
   blur: 3,
@@ -98,15 +102,33 @@ export function computeBrushSizeStep({ currentTool, activeCustomBrushId, activeB
 }
 
 /**
- * Clampea el grosor de pincel al rango `[minSize, 256]` (o impares `[minSize, 255]` cuando `step === 2`).
+ * Calcula el grosor máximo (en px) adaptado al lado corto del lienzo activo (`min(256, min(w, h))`).
+ * @param {{ gridW?: number, gridH?: number, minSize?: number, step?: number }} [params]
+ * @returns {number}
+ */
+export function computeMaxBrushSize({ gridW = 64, gridH = gridW, minSize = 1, step = 1 } = {}) {
+  const minBound = Math.max(1, Math.round(Number(minSize) || 1));
+  const w = Math.max(1, Math.round(Number(gridW) || 64));
+  const h = Math.max(1, Math.round(Number(gridH) || w));
+  let maxVal = Math.max(minBound, Math.min(HARD_MAX_BRUSH_SIZE, Math.min(w, h)));
+  if (step === 2 && (maxVal & 1) === 0) {
+    maxVal = Math.max(minBound, maxVal - 1);
+  }
+  return maxVal;
+}
+
+/**
+ * Clampea el grosor de pincel al rango `[minSize, maxSize]` (o impares cuando `step === 2`).
  * @param {number} size
  * @param {number} [minSize=1]
  * @param {number} [step=1]
  * @param {number | null} [prevSize=null]
+ * @param {number} [maxSize=HARD_MAX_BRUSH_SIZE]
  * @returns {number}
  */
-export function clampBrushSize(size, minSize = 1, step = 1, prevSize = null) {
-  const maxVal = step === 2 ? 255 : 256;
+export function clampBrushSize(size, minSize = 1, step = 1, prevSize = null, maxSize = HARD_MAX_BRUSH_SIZE) {
+  const rawMax = Math.max(minSize, Math.min(HARD_MAX_BRUSH_SIZE, Math.round(Number(maxSize) || HARD_MAX_BRUSH_SIZE)));
+  const maxVal = step === 2 && (rawMax & 1) === 0 ? Math.max(minSize, rawMax - 1) : rawMax;
   let n = Math.max(minSize, Math.min(maxVal, Math.round(Number(size) || minSize)));
   if (step === 2 && (n & 1) === 0) {
     if (prevSize !== null && n < prevSize) {

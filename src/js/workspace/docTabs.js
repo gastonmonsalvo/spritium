@@ -266,6 +266,7 @@ export function closeDocTab(tabId) {
       title: targetTab.name,
       message: i18n.t("tabs.confirm_close", { name: targetTab.name }),
       confirmText: i18n.t("tabs.ctx_close"),
+      variant: "danger",
     }).then((ok) => {
       if (ok) executeCloseDocTab(tabId);
     });
@@ -389,6 +390,7 @@ function closeTabBatch(toCloseIds, keepTabId) {
       title: i18n.t("modal.confirm.title"),
       message: i18n.t("tabs.confirm_close_batch", { count: dirtyTabs.length }),
       confirmText: i18n.t("opt.confirm"),
+      variant: "danger",
     }).then((ok) => {
       if (ok) executeCloseTabBatch(closingSet, keepTabId);
     });

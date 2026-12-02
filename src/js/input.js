@@ -439,7 +439,7 @@ export function setupMouseEvents(canvas) {
     if ((e.ctrlKey || e.metaKey) && !e.altKey) {
       e.preventDefault();
       const cur = Math.max(1, Number(state.brushSize) || 1);
-      const step = e.shiftKey ? 4 : cur >= 16 ? 2 : 1;
+      const step = e.shiftKey ? 4 : cur >= 64 ? 4 : cur >= 16 ? 2 : 1;
       setBrushSize(cur + (e.deltaY < 0 ? step : -step));
       return;
     }

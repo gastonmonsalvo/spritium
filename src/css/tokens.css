@@ -34,6 +34,10 @@
   --status-success: #10B981;
   --status-warning: #F59E0B;
   --status-danger: #EF4444;
+  --btn-danger-bg: #DC2626;
+  --btn-danger-hover: #EF4444;
+  --btn-danger-border: #DC2626;
+  --btn-danger-text: #FFFFFF;
 
   /* Alias internos de compatibilidad */
   --bg-app: var(--bg-canvas-area);
@@ -63,6 +67,11 @@ body.theme-light {
   --text-muted: #524537;
   --checker-dark: #DDD3C1;
   --checker-light: #EAE2D3;
+  --status-danger: #B42318;
+  --btn-danger-bg: #B42318;
+  --btn-danger-hover: #912018;
+  --btn-danger-border: #991B1B;
+  --btn-danger-text: #FFFFFF;
 
   --bg-app: var(--bg-canvas-area);
   --bg-topbar: var(--bg-panel);

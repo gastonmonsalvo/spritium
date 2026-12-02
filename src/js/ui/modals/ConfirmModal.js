@@ -57,7 +57,19 @@ function openModalInternal(opts, promptOpts = null) {
       inputEl.value = "";
     }
   }
-  if (okEl) okEl.textContent = opts.confirmText || i18n.t("opt.confirm");
+  if (okEl) {
+    const isDanger = !promptOpts && opts.variant === "danger";
+    okEl.textContent = opts.confirmText || i18n.t("opt.confirm");
+    okEl.classList.toggle("btn-danger", isDanger);
+    okEl.classList.toggle("btn-primary", !isDanger);
+  }
+  const iconSlot = document.getElementById("appConfirmIconSlot");
+  if (iconSlot) {
+    const isDanger = !promptOpts && opts.variant === "danger";
+    iconSlot.innerHTML = isDanger
+      ? `<i data-lucide="alert-triangle" class="ui-icon-sm" style="color: var(--status-danger)"></i>`
+      : `<i data-lucide="help-circle" class="ui-icon-sm" style="color: var(--accent-secondary)"></i>`;
+  }
   if (cancelEl) cancelEl.textContent = opts.cancelText || i18n.t("opt.cancel");
 
   modal.classList.add("open");
@@ -83,7 +95,7 @@ function openModalInternal(opts, promptOpts = null) {
 
 /**
  * Muestra el modal de confirmación dentro de la UI de Spritium y devuelve una promesa booleana.
- * @param {{ title?: string, message: string, confirmText?: string, cancelText?: string }} opts
+ * @param {{ title?: string, message: string, confirmText?: string, cancelText?: string, variant?: "primary" | "danger" }} opts
  * @returns {Promise<boolean>}
  */
 export function showConfirmDialog(opts) {
@@ -128,7 +140,7 @@ export function renderConfirmModal() {
       <div class="modal-card" style="width: min(420px, 92vw)">
         <div class="modal-header">
           <div style="display: flex; align-items: center; gap: 8px">
-            <i data-lucide="help-circle" class="ui-icon-sm" style="color: var(--accent-secondary)"></i>
+            <span id="appConfirmIconSlot" style="display: inline-flex; align-items: center"><i data-lucide="help-circle" class="ui-icon-sm" style="color: var(--accent-secondary)"></i></span>
             <h3 id="appConfirmTitle">${escapeHtml(i18n.t("modal.confirm.title"))}</h3>
           </div>
           <button type="button" class="tool-btn" data-action="resolveConfirmDialog" data-action-arg="false" style="padding: 4px 8px">

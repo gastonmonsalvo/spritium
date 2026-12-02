@@ -226,8 +226,16 @@ export function setupTopMenu() {
       e.stopPropagation();
       const isMobile = typeof window !== "undefined" && window.innerWidth <= 860;
       if (isMobile) {
-        subItem.classList.toggle("submenu-open");
-        syncDropdownScrollHints(subMenu);
+        const willOpen = !subItem.classList.contains("submenu-open");
+        const parentContainer = subItem.parentElement;
+        if (willOpen && parentContainer) {
+          parentContainer.querySelectorAll(":scope > .menu-submenu-item.submenu-open").forEach((sibling) => {
+            if (sibling !== subItem) sibling.classList.remove("submenu-open");
+          });
+        }
+        subItem.classList.toggle("submenu-open", willOpen);
+        const parentDropdown = /** @type {HTMLElement | null} */ (subItem.closest(".menu-dropdown"));
+        syncDropdownScrollHints(parentDropdown || subMenu);
       } else {
         topMenu.querySelectorAll(".menu-submenu-item.submenu-open").forEach((s) => {
           if (s !== subItem && !s.contains(subItem)) s.classList.remove("submenu-open");
@@ -246,13 +254,29 @@ export function setupTopMenu() {
   const fitDropdownInViewport = (item) => {
     const dropdown = /** @type {HTMLElement | null} */ (item.querySelector(".menu-dropdown"));
     if (!dropdown) return;
+    dropdown.style.top = "";
     dropdown.style.left = "";
     dropdown.style.right = "";
+    dropdown.style.maxHeight = "";
     dropdown.style.transform = "";
     dropdown.scrollTop = 0;
 
     const vw = typeof window !== "undefined" ? window.innerWidth : 0;
-    if (vw) {
+    const vh = typeof window !== "undefined" ? window.innerHeight : 0;
+    if (vw && vw <= 860) {
+      const margin = 8;
+      const triggerRect = item.querySelector(".menu-trigger")?.getBoundingClientRect();
+      const top = triggerRect ? Math.round(triggerRect.bottom + 4) : 44;
+      dropdown.style.top = `${top}px`;
+      if (vh) {
+        dropdown.style.maxHeight = `${Math.max(180, Math.floor(vh - top - 62))}px`;
+      }
+      const ddRect = dropdown.getBoundingClientRect();
+      const idealLeft = triggerRect ? triggerRect.left : margin;
+      const clampedLeft = Math.max(margin, Math.min(vw - ddRect.width - margin, idealLeft));
+      dropdown.style.left = `${Math.round(clampedLeft)}px`;
+      dropdown.style.right = "auto";
+    } else if (vw) {
       const margin = 8;
       let rect = dropdown.getBoundingClientRect();
       if (rect.right > vw - margin) {
@@ -282,13 +306,19 @@ export function setupTopMenu() {
       }
     });
 
-    item.addEventListener("mouseenter", () => {
+    item.addEventListener("pointerenter", (e) => {
+      if (e.pointerType !== "mouse" || (typeof window !== "undefined" && window.innerWidth <= 860)) return;
       if (items.some((other) => other !== item && other.classList.contains("open"))) {
         closeAll();
         item.classList.add("open");
         fitDropdownInViewport(item);
       }
     });
+  });
+
+  window.addEventListener("resize", () => {
+    const openItem = items.find((item) => item.classList.contains("open"));
+    if (openItem) fitDropdownInViewport(openItem);
   });
 
   topMenu.querySelectorAll('.menu-action:not([aria-haspopup="true"])').forEach((btn) => {

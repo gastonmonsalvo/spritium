@@ -336,7 +336,7 @@ export function createContourStrategy() {
           strokeColor,
           shouldFillPolygons(),
           state.brushSize,
-          state.lineStyle || "solid",
+          "solid",
         );
         commitLayerHistoryDelta();
         setStatus({ key: "log.contour_applied" }, false, "pixel");

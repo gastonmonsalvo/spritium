@@ -93,6 +93,11 @@
   display: flex;
 }
 
+.menu-dropdown > *,
+.menu-submenu > * {
+  flex-shrink: 0;
+}
+
 .menu-submenu-item {
   position: relative;
 }
@@ -198,10 +203,15 @@
   width: 4px;
 }
 
-.menu-submenu-item:hover > .menu-submenu,
-.menu-submenu-item:focus-within > .menu-submenu,
 .menu-submenu-item.submenu-open > .menu-submenu {
   display: flex;
+}
+
+@media (min-width: 861px) and (hover: hover) {
+  .menu-submenu-item:hover > .menu-submenu,
+  .menu-submenu-item:focus-within > .menu-submenu {
+    display: flex;
+  }
 }
 
 .menu-submenu.submenu-flip-left {
@@ -223,6 +233,7 @@
   font-size: 12px;
   font-weight: 400;
   border-radius: 4px;
+  text-align: left;
 }
 
 .menu-action:hover {
@@ -246,6 +257,8 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  min-width: 0;
+  text-align: left;
 }
 
 .menu-shortcut {
