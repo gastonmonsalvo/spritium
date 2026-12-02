@@ -6,16 +6,47 @@
 
 import { state } from "../core/state.js";
 
-function drawMaskFillSpans(ctx, cellSize, x, y, w, h, mask) {
-  ctx.fillStyle = "rgba(59, 130, 246, 0.16)";
+const maskFillPathCache = new WeakMap();
+
+function getCachedMaskFillPath(cellSize, x, y, w, h, mask) {
+  const cached = maskFillPathCache.get(mask);
+  if (cached && cached.cellSize === cellSize && cached.x === x && cached.y === y && cached.w === w && cached.h === h) {
+    return cached.path;
+  }
+  const path = new Path2D();
   for (let r = 0; r < h; r++) {
     const py = Math.floor((y + r) * cellSize);
     const py2 = Math.floor((y + r + 1) * cellSize);
+    const rowOff = r * w;
     let c = 0;
     while (c < w) {
-      if (mask[r * w + c] !== 1) { c++; continue; }
+      if (mask[rowOff + c] !== 1) { c++; continue; }
       const startC = c;
-      while (c < w && mask[r * w + c] === 1) c++;
+      while (c < w && mask[rowOff + c] === 1) c++;
+      const px = Math.floor((x + startC) * cellSize);
+      const px2 = Math.floor((x + c) * cellSize);
+      path.rect(px, py, px2 - px, py2 - py);
+    }
+  }
+  maskFillPathCache.set(mask, { cellSize, x, y, w, h, path });
+  return path;
+}
+
+function drawMaskFillSpans(ctx, cellSize, x, y, w, h, mask) {
+  ctx.fillStyle = "rgba(59, 130, 246, 0.16)";
+  if (typeof Path2D !== "undefined") {
+    ctx.fill(getCachedMaskFillPath(cellSize, x, y, w, h, mask));
+    return;
+  }
+  for (let r = 0; r < h; r++) {
+    const py = Math.floor((y + r) * cellSize);
+    const py2 = Math.floor((y + r + 1) * cellSize);
+    const rowOff = r * w;
+    let c = 0;
+    while (c < w) {
+      if (mask[rowOff + c] !== 1) { c++; continue; }
+      const startC = c;
+      while (c < w && mask[rowOff + c] === 1) c++;
       const px = Math.floor((x + startC) * cellSize);
       const px2 = Math.floor((x + c) * cellSize);
       ctx.fillRect(px, py, px2 - px, py2 - py);

@@ -2,8 +2,14 @@
  * toolStrategies.js: Patrón Strategy ({ onDown, onMove, onUp }) para las herramientas del lienzo.
  */
 
-import { state, pushLayerState, cloneGrid, getGridDims, isSymmetryActive, getSymmetryPoints, forEachSymmetryPoint } from "../core/state.js";
+import { state, pushLayerState, commitLayerHistoryDelta, cloneGrid, getGridDims, isSymmetryActive, getSymmetryPoints, getSymmetryTransforms, forEachSymmetryPoint } from "../core/state.js";
 import { renderAll, zoomAtClientPoint, markActiveLayerDirtyPixel, markActiveLayerDirtyRect } from "../canvas/canvas.js";
+import {
+  createTileSnapshotSession,
+  backupSymmetryBox,
+  restoreSessionDirty,
+  resetTileSnapshotSession,
+} from "./previewPatchCore.js";
 import { createPixelPerfectSession, stepPixelPerfectSession } from "./pixelPerfectCore.js";
 import { wrapCoordX, wrapCoordY } from "./selectionOps.js";
 import { getBrushShapeOffsets } from "./customBrushCore.js";
@@ -42,6 +48,7 @@ import {
   cancelSelectionIfOutside,
   resolveStrokeColor,
   resolveShapeBox,
+  getActiveStampPad,
   createShapeStrategy,
   isPixelPerfectEnabled,
   filterPixelPerfectPoints,
@@ -261,47 +268,92 @@ const shadingStrategy = (() => {
 
 const circleStrategy = (() => {
   let start = null;
-  let baseGrid = null;
+  let session = null;
+  let lastKey = "";
+  let lastStatusPayload = null;
+
+  const backupBox = (x0, y0, x1, y1, filled) => {
+    const { w, h } = getGridDims();
+    const tiled = state.tiledMode || "none";
+    const tileX = tiled === "x" || tiled === "both";
+    const tileY = tiled === "y" || tiled === "both";
+    const pad = filled ? 2 : getActiveStampPad(state.brushSize);
+    backupSymmetryBox(
+      session,
+      state.grid,
+      Math.min(x0, x1),
+      Math.min(y0, y1),
+      Math.max(x0, x1),
+      Math.max(y0, y1),
+      pad,
+      getSymmetryTransforms(w, h),
+      tileX,
+      tileY,
+    );
+  };
 
   return {
     onDown({ x, y, button, event }) {
       if (button !== 0 && button !== 2) return;
       pushLayerState();
+      const { w, h } = getGridDims();
       start = { x, y };
-      baseGrid = cloneGrid(state.grid);
+      session = createTileSnapshotSession(w, h);
       const col = resolveStrokeColor(button);
+      const filled = shouldFillShape(event);
       const fixedR = getFixedCircleRadius();
+      const style = state.lineStyle || "solid";
       if (fixedR > 0) {
-        drawMidpointCircle(x, y, fixedR, col, shouldFillShape(event), state.brushSize, state.lineStyle || "solid");
-        setStatus({ key: "log.circle_radius", params: { r: fixedR } }, false, "pixel");
+        lastKey = `F,${x},${y},${fixedR},${col},${filled ? 1 : 0}`;
+        backupBox(x - fixedR, y - fixedR, x + fixedR, y + fixedR, filled);
+        drawMidpointCircle(x, y, fixedR, col, filled, state.brushSize, style);
+        lastStatusPayload = { key: "log.circle_radius", params: { r: fixedR } };
       } else {
-        drawMidpointEllipse(x, y, x, y, col, shouldFillShape(event), state.brushSize, state.lineStyle || "solid");
-        setStatus({ key: "log.circle_radius", params: { r: 0 } }, false, "pixel");
+        lastKey = `E,${x},${y},${x},${y},${col},${filled ? 1 : 0}`;
+        backupBox(x, y, x, y, filled);
+        drawMidpointEllipse(x, y, x, y, col, filled, state.brushSize, style);
+        lastStatusPayload = { key: "log.circle_radius", params: { r: 0 } };
       }
       renderAll();
     },
     onMove({ x, y, button, event }) {
-      if (!start || !baseGrid) return;
-      restoreActiveLayerFromSnapshot(baseGrid);
+      if (!start || !session) return;
       const col = resolveStrokeColor(button);
       const filled = shouldFillShape(event);
       const fixedR = getFixedCircleRadius();
       const style = state.lineStyle || "solid";
 
       if (fixedR > 0) {
+        const key = `F,${x},${y},${fixedR},${col},${filled ? 1 : 0}`;
+        if (key === lastKey) return;
+        lastKey = key;
+        restoreSessionDirty(session, state.grid, markActiveLayerDirtyRect);
+        backupBox(x - fixedR, y - fixedR, x + fixedR, y + fixedR, filled);
         drawMidpointCircle(x, y, fixedR, col, filled, state.brushSize, style);
-        setStatus({ key: "log.circle_center_fixed", params: { x, y, r: fixedR } }, false, "pixel");
+        lastStatusPayload = { key: "log.circle_center_fixed", params: { x, y, r: fixedR } };
       } else {
         const box = resolveShapeBox(start, x, y, event);
+        const key = `E,${box.x0},${box.y0},${box.x1},${box.y1},${col},${filled ? 1 : 0}`;
+        if (key === lastKey) return;
+        lastKey = key;
+        restoreSessionDirty(session, state.grid, markActiveLayerDirtyRect);
+        backupBox(box.x0, box.y0, box.x1, box.y1, filled);
         drawMidpointEllipse(box.x0, box.y0, box.x1, box.y1, col, filled, state.brushSize, style);
         const rx = Math.round(Math.abs(box.x1 - box.x0) / 2);
-        setStatus({ key: "log.circle_radius", params: { r: rx } }, false, "pixel");
+        lastStatusPayload = { key: "log.circle_radius", params: { r: rx } };
       }
       renderAll();
     },
     onUp() {
+      if (session) {
+        if (lastStatusPayload) setStatus(lastStatusPayload, false, "pixel");
+        commitLayerHistoryDelta();
+        resetTileSnapshotSession(session);
+      }
       start = null;
-      baseGrid = null;
+      session = null;
+      lastKey = "";
+      lastStatusPayload = null;
     },
   };
 })();
@@ -378,6 +430,7 @@ const backgroundEraserStrategy = {
     if (button === 0) {
       pushLayerState();
       if (removeConnectedColor(x, y)) {
+        commitLayerHistoryDelta();
         renderAll();
         setStatus({ key: "log.bg_connected_removed" }, false, "pixel");
       }
@@ -385,6 +438,7 @@ const backgroundEraserStrategy = {
       pushLayerState();
       const targetColor = state.grid[y]?.[x];
       if (replaceColorWithTransparent(targetColor)) {
+        commitLayerHistoryDelta();
         renderAll();
         setStatus({ key: "log.color_layer_removed" }, false, "pixel");
       }
@@ -413,24 +467,59 @@ const lineStrategy = (() => {
   let start = null;
   let end = null;
   let controlPoints = [];
-  let baseGrid = null;
+  let session = null;
   let strokeColor = 1;
+  let lastMoveKey = "";
 
   const reset = () => {
     phase = "idle";
     start = null;
     end = null;
     controlPoints = [];
-    baseGrid = null;
+    if (session) resetTileSnapshotSession(session);
+    session = null;
+    lastMoveKey = "";
     state.patternAnchor = null;
   };
 
   const getMaxPoints = () => Math.max(1, Math.min(3, Number(state.curveControlPoints) || 1));
 
+  const backupPointsHull = (pts) => {
+    const { w, h } = getGridDims();
+    const tiled = state.tiledMode || "none";
+    const tileX = tiled === "x" || tiled === "both";
+    const tileY = tiled === "y" || tiled === "both";
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+    }
+    const pad = getActiveStampPad(state.brushSize);
+    backupSymmetryBox(session, state.grid, minX, minY, maxX, maxY, pad, getSymmetryTransforms(w, h), tileX, tileY);
+  };
+
   const renderCurve = (hoverPt = null) => {
-    if (!baseGrid || !start || !end) return;
-    restoreActiveLayerFromSnapshot(baseGrid);
+    if (!session || !start || !end) return;
+    restoreSessionDirty(session, state.grid, markActiveLayerDirtyRect);
     const pts = hoverPt ? [...controlPoints, hoverPt] : controlPoints;
+    const hullPts =
+      pts.length === 1
+        ? [
+            start,
+            end,
+            {
+              x: 2 * pts[0].x - 0.5 * (start.x + end.x),
+              y: 2 * pts[0].y - 0.5 * (start.y + end.y),
+            },
+          ]
+        : [start, end, ...pts];
+    backupPointsHull(hullPts);
     drawBezierCurve(
       start.x,
       start.y,
@@ -453,14 +542,15 @@ const lineStrategy = (() => {
       if (phase === "bend" && controlPoints.length > 0) {
         renderCurve(null);
       }
+      commitLayerHistoryDelta();
       reset();
       renderAll();
       setStatus({ key: "log.curve_applied" }, false, "pixel");
       return true;
     },
     cancelBend() {
-      if ((phase !== "pickEnd" && phase !== "bend") || !baseGrid) return false;
-      restoreActiveLayerFromSnapshot(baseGrid);
+      if ((phase !== "pickEnd" && phase !== "bend") || !session) return false;
+      restoreSessionDirty(session, state.grid, markActiveLayerDirtyRect);
       if (state.undoStack.length > 0) state.undoStack.pop();
       reset();
       renderAll();
@@ -473,12 +563,13 @@ const lineStrategy = (() => {
           this.cancelBend();
           return;
         }
-        if (button !== 0 || !baseGrid || !start) return;
+        if (button !== 0 || !session || !start) return;
         const pt = snapLineEndpoint(start.x, start.y, x, y, Boolean(event?.shiftKey));
         if (pt.x === start.x && pt.y === start.y) return;
         end = pt;
         controlPoints = [];
         phase = "bend";
+        lastMoveKey = "";
         renderCurve({ x, y });
         setStatus({ key: "log.curve_bend_start", params: { max: getMaxPoints() } });
         return;
@@ -489,15 +580,17 @@ const lineStrategy = (() => {
           this.cancelBend();
           return;
         }
-        if (button !== 0 || !baseGrid || !start || !end) return;
+        if (button !== 0 || !session || !start || !end) return;
         controlPoints.push({ x, y });
         const maxPts = getMaxPoints();
         if (controlPoints.length >= maxPts) {
           renderCurve(null);
+          commitLayerHistoryDelta();
           reset();
           setStatus({ key: "log.curve_applied" }, false, "pixel");
           return;
         }
+        lastMoveKey = "";
         renderCurve({ x, y });
         setStatus(
           { key: "log.curve_bend_next", params: { idx: controlPoints.length + 1, max: maxPts } },
@@ -514,8 +607,11 @@ const lineStrategy = (() => {
       start = { x, y };
       end = { x, y };
       controlPoints = [];
-      baseGrid = cloneGrid(state.grid);
+      const { w, h } = getGridDims();
+      session = createTileSnapshotSession(w, h);
+      lastMoveKey = "";
       phase = state.lineMode === "curve" ? "pickEnd" : "straight";
+      backupPointsHull([start]);
       drawStyledLine(x, y, x, y, strokeColor, state.brushSize, state.lineStyle || "solid");
       renderAll();
       if (phase === "pickEnd") {
@@ -523,8 +619,11 @@ const lineStrategy = (() => {
       }
     },
     onMove({ x, y, event }) {
-      if (!baseGrid || !start) return;
+      if (!session || !start) return;
       if (phase === "bend" && end) {
+        const key = `B,${x},${y}`;
+        if (key === lastMoveKey) return;
+        lastMoveKey = key;
         renderCurve({ x, y });
         return;
       }
@@ -534,7 +633,11 @@ const lineStrategy = (() => {
       end = pt;
       const sx = phase === "straight" && event?.altKey ? 2 * start.x - pt.x : start.x;
       const sy = phase === "straight" && event?.altKey ? 2 * start.y - pt.y : start.y;
-      restoreActiveLayerFromSnapshot(baseGrid);
+      const key = `S,${sx},${sy},${pt.x},${pt.y}`;
+      if (key === lastMoveKey) return;
+      lastMoveKey = key;
+      restoreSessionDirty(session, state.grid, markActiveLayerDirtyRect);
+      backupPointsHull([{ x: sx, y: sy }, pt]);
       drawStyledLine(
         sx,
         sy,
@@ -554,11 +657,13 @@ const lineStrategy = (() => {
           end = pt;
           controlPoints = [];
           phase = "bend";
+          lastMoveKey = "";
           setStatus({ key: "log.curve_bend_start", params: { max: getMaxPoints() } });
         }
         return;
       }
       if (phase === "bend") return;
+      if (session) commitLayerHistoryDelta();
       reset();
     },
   };
@@ -566,40 +671,58 @@ const lineStrategy = (() => {
 
 const filterBrushStrategy = (() => {
   let lastPt = null;
+  let lastStampPt = null;
   const applyAt = (x, y) => {
     const { w: gw, h: gh } = getGridDims();
-    const bSize = Math.max(2, Math.min(256, Math.round(Number(state.brushSize) || 2)));
-    const half = Math.ceil(bSize / 2) + 1;
-    const pts = isSymmetryActive() ? getSymmetryPoints(x, y, gw, gh) : [[x, y]];
-    for (const [sx, sy] of pts) {
-      markActiveLayerDirtyRect(sx - half, sy - half, sx + half, sy + half);
-      if (state.currentTool === "jumble") {
-        applyJumbleAt(sx, sy, state.brushSize);
-      } else if (state.currentTool === "noise") {
-        applyNoiseAt(sx, sy, state.brushSize);
+    const tool = state.currentTool;
+    const size = state.brushSize;
+    forEachSymmetryPoint(x, y, gw, gh, (sx, sy) => {
+      if (tool === "jumble") {
+        applyJumbleAt(sx, sy, size);
+      } else if (tool === "noise") {
+        applyNoiseAt(sx, sy, size);
       } else {
-        applyBlurAt(sx, sy, state.brushSize);
+        applyBlurAt(sx, sy, size);
       }
-    }
+    });
   };
   return {
     onDown({ x, y, button }) {
       if (button !== 0) return;
       pushLayerState();
       lastPt = { x, y };
+      lastStampPt = { x, y };
       applyAt(x, y);
       renderAll();
     },
     onMove({ x, y }) {
       if (!lastPt) return;
+      const size = Math.max(1, Math.round(Number(state.brushSize) || 1));
+      const spacing = size >= 4 ? Math.max(1, Math.floor(size * 0.25)) : 1;
+      const spacingSq = spacing * spacing;
+      let applied = false;
       traceBresenhamPoints(lastPt.x, lastPt.y, x, y, (px, py) => {
-        applyAt(px, py);
+        if (spacing <= 1) {
+          applyAt(px, py);
+          lastStampPt = { x: px, y: py };
+          applied = true;
+          return;
+        }
+        const dx = px - lastStampPt.x;
+        const dy = py - lastStampPt.y;
+        if (dx * dx + dy * dy >= spacingSq) {
+          applyAt(px, py);
+          lastStampPt = { x: px, y: py };
+          applied = true;
+        }
       });
       lastPt = { x, y };
-      renderAll();
+      if (applied) renderAll();
     },
     onUp() {
+      if (lastPt) commitLayerHistoryDelta();
       lastPt = null;
+      lastStampPt = null;
     },
   };
 })();

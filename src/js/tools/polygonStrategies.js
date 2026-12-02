@@ -4,18 +4,51 @@
  * y Contorno (lazo de relleno a mano alzada), sin acceso al DOM.
  */
 
-import { state, pushLayerState, cloneGrid, subscribe } from "../core/state.js";
-import { renderAll } from "../canvas/canvas.js";
-import { plotBrushWithMirror, restoreActiveLayerFromSnapshot, traceBresenhamPoints } from "./tools.js";
+import {
+  state,
+  pushLayerState,
+  commitLayerHistoryDelta,
+  getGridDims,
+  getSymmetryTransforms,
+  subscribe,
+} from "../core/state.js";
+import { renderAll, markActiveLayerDirtyRect } from "../canvas/canvas.js";
+import { plotBrushWithMirror, traceBresenhamPoints } from "./tools.js";
 import { drawPixelPolygon } from "./shapes.js";
 import { isPointNearVertex, snapPolygonAngle45 } from "./polygonGeometry.js";
 import { setStatus } from "../ui/index.js";
-import { cancelSelectionIfOutside, resolveStrokeColor } from "./strategyHelpers.js";
+import { cancelSelectionIfOutside, resolveStrokeColor, getActiveStampPad } from "./strategyHelpers.js";
+import {
+  createTileSnapshotSession,
+  backupSymmetryBox,
+  restoreSessionDirty,
+  resetTileSnapshotSession,
+} from "./previewPatchCore.js";
 
 const DOUBLE_CLICK_MS = 400;
 
 function shouldFillPolygons() {
   return state.fillPolygons !== false;
+}
+
+function backupVerticesBox(session, verts, pad) {
+  if (!session || !verts || verts.length === 0) return;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < verts.length; i++) {
+    const v = verts[i];
+    if (v.x < minX) minX = v.x;
+    if (v.x > maxX) maxX = v.x;
+    if (v.y < minY) minY = v.y;
+    if (v.y > maxY) maxY = v.y;
+  }
+  const { w, h } = getGridDims();
+  const tiled = state.tiledMode || "none";
+  const tileX = tiled === "x" || tiled === "both";
+  const tileY = tiled === "y" || tiled === "both";
+  backupSymmetryBox(session, state.grid, minX, minY, maxX, maxY, pad, getSymmetryTransforms(w, h), tileX, tileY);
 }
 
 /**
@@ -24,27 +57,32 @@ function shouldFillPolygons() {
 export function createPolygonStrategy() {
   let phase = "idle"; // "idle" | "drawing"
   let vertices = [];
-  let baseGrid = null;
+  let session = null;
   let strokeColor = 1;
   let hoverPt = null;
   let lastClickAt = 0;
   let lastClickPt = null;
+  let lastMoveKey = "";
 
   const reset = () => {
     phase = "idle";
     vertices = [];
-    baseGrid = null;
+    if (session) resetTileSnapshotSession(session);
+    session = null;
     hoverPt = null;
     lastClickAt = 0;
     lastClickPt = null;
+    lastMoveKey = "";
     state.polygonPreview = null;
   };
 
   const renderPreview = (targetPt = null, snapClose = false) => {
-    if (!baseGrid || vertices.length === 0) return;
-    restoreActiveLayerFromSnapshot(baseGrid);
+    if (!session || vertices.length === 0) return;
+    restoreSessionDirty(session, state.grid, markActiveLayerDirtyRect);
     const previewVerts =
       targetPt && !snapClose ? [...vertices, targetPt] : vertices;
+    const pad = getActiveStampPad(state.brushSize);
+    backupVerticesBox(session, previewVerts, pad);
     drawPixelPolygon(
       previewVerts,
       strokeColor,
@@ -77,13 +115,15 @@ export function createPolygonStrategy() {
       return phase === "drawing";
     },
     refreshPreview() {
-      if (phase !== "drawing" || !baseGrid) return false;
+      if (phase !== "drawing" || !session) return false;
+      lastMoveKey = "";
       renderPreview(hoverPt, hoverPt ? isSnapCloseTarget(hoverPt) : false);
       return true;
     },
     commitPolygon() {
-      if (phase !== "drawing" || !baseGrid || vertices.length === 0) return false;
-      restoreActiveLayerFromSnapshot(baseGrid);
+      if (phase !== "drawing" || !session || vertices.length === 0) return false;
+      restoreSessionDirty(session, state.grid, markActiveLayerDirtyRect);
+      backupVerticesBox(session, vertices, getActiveStampPad(state.brushSize));
       drawPixelPolygon(
         vertices,
         strokeColor,
@@ -91,24 +131,26 @@ export function createPolygonStrategy() {
         state.brushSize,
         state.lineStyle || "solid",
       );
+      commitLayerHistoryDelta();
       reset();
       renderAll();
       setStatus({ key: "log.polygon_applied" }, false, "pixel");
       return true;
     },
     undoLastVertex() {
-      if (phase !== "drawing" || !baseGrid) return false;
+      if (phase !== "drawing" || !session) return false;
       if (vertices.length <= 1) {
         return strategy.cancelPolygon();
       }
       vertices.pop();
+      lastMoveKey = "";
       renderPreview(hoverPt, hoverPt ? isSnapCloseTarget(hoverPt) : false);
       setStatus({ key: "log.polygon_vertex", params: { count: vertices.length } });
       return true;
     },
     cancelPolygon() {
-      if (phase !== "drawing" || !baseGrid) return false;
-      restoreActiveLayerFromSnapshot(baseGrid);
+      if (phase !== "drawing" || !session) return false;
+      restoreSessionDirty(session, state.grid, markActiveLayerDirtyRect);
       if (state.undoStack.length > 0) state.undoStack.pop();
       reset();
       renderAll();
@@ -121,7 +163,7 @@ export function createPolygonStrategy() {
           strategy.undoLastVertex();
           return;
         }
-        if (button !== 0 || !baseGrid) return;
+        if (button !== 0 || !session) return;
 
         const pt = resolveSnappedTarget(x, y, event);
         const now = Date.now();
@@ -144,6 +186,7 @@ export function createPolygonStrategy() {
         lastClickAt = now;
         lastClickPt = pt;
         hoverPt = pt;
+        lastMoveKey = "";
         renderPreview(pt, isSnapCloseTarget(pt));
         return;
       }
@@ -152,21 +195,27 @@ export function createPolygonStrategy() {
       cancelSelectionIfOutside(x, y);
       pushLayerState();
       strokeColor = resolveStrokeColor(button);
-      baseGrid = cloneGrid(state.grid);
+      const { w, h } = getGridDims();
+      session = createTileSnapshotSession(w, h);
       const startPt = { x: Math.round(x), y: Math.round(y) };
       vertices = [startPt];
       hoverPt = startPt;
       lastClickAt = Date.now();
       lastClickPt = startPt;
+      lastMoveKey = "";
       phase = "drawing";
       renderPreview(startPt, false);
       setStatus({ key: "log.polygon_started" });
     },
     onMove({ x, y, event }) {
-      if (phase !== "drawing" || !baseGrid) return;
+      if (phase !== "drawing" || !session) return;
       const pt = resolveSnappedTarget(x, y, event);
+      const snapClose = isSnapCloseTarget(pt);
+      const key = `${pt.x},${pt.y},${snapClose ? 1 : 0}`;
+      if (key === lastMoveKey) return;
+      lastMoveKey = key;
       hoverPt = pt;
-      renderPreview(pt, isSnapCloseTarget(pt));
+      renderPreview(pt, snapClose);
     },
     onUp() {},
   };
@@ -186,20 +235,54 @@ export function createPolygonStrategy() {
  */
 export function createContourStrategy() {
   let points = [];
-  let baseGrid = null;
+  let session = null;
   let strokeColor = 1;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  const trackPoint = (px, py) => {
+    if (px < minX) minX = px;
+    if (px > maxX) maxX = px;
+    if (py < minY) minY = py;
+    if (py > maxY) maxY = py;
+  };
+
+  const backupBox = (x0, y0, x1, y1) => {
+    const { w, h } = getGridDims();
+    const tiled = state.tiledMode || "none";
+    const tileX = tiled === "x" || tiled === "both";
+    const tileY = tiled === "y" || tiled === "both";
+    backupSymmetryBox(
+      session,
+      state.grid,
+      Math.min(x0, x1),
+      Math.min(y0, y1),
+      Math.max(x0, x1),
+      Math.max(y0, y1),
+      getActiveStampPad(state.brushSize),
+      getSymmetryTransforms(w, h),
+      tileX,
+      tileY,
+    );
+  };
 
   const appendSegment = (tx, ty) => {
     const last = points[points.length - 1];
     if (!last) {
       points.push({ x: tx, y: ty });
+      trackPoint(tx, ty);
+      backupBox(tx, ty, tx, ty);
       plotBrushWithMirror(tx, ty, strokeColor, state.brushSize);
       return true;
     }
     if (last.x === tx && last.y === ty) return false;
+    backupBox(last.x, last.y, tx, ty);
     traceBresenhamPoints(last.x, last.y, tx, ty, (cx, cy) => {
       if (cx !== last.x || cy !== last.y) {
         points.push({ x: cx, y: cy });
+        trackPoint(cx, cy);
         plotBrushWithMirror(cx, cy, strokeColor, state.brushSize);
       }
     });
@@ -212,10 +295,17 @@ export function createContourStrategy() {
       cancelSelectionIfOutside(x, y);
       pushLayerState();
       strokeColor = resolveStrokeColor(button);
-      baseGrid = cloneGrid(state.grid);
+      const { w, h } = getGridDims();
+      session = createTileSnapshotSession(w, h);
+      minX = Infinity;
+      minY = Infinity;
+      maxX = -Infinity;
+      maxY = -Infinity;
       const sx = Math.round(x);
       const sy = Math.round(y);
       points = [{ x: sx, y: sy }];
+      trackPoint(sx, sy);
+      backupBox(sx, sy, sx, sy);
       plotBrushWithMirror(sx, sy, strokeColor, state.brushSize);
       state.polygonPreview = {
         vertices: [{ x: sx, y: sy }],
@@ -226,7 +316,7 @@ export function createContourStrategy() {
       renderAll();
     },
     onMove({ x, y }) {
-      if (!baseGrid || points.length === 0) return;
+      if (!session || points.length === 0) return;
       if (appendSegment(Math.round(x), Math.round(y))) {
         state.polygonPreview = {
           vertices: [points[0], points[points.length - 1]],
@@ -239,8 +329,8 @@ export function createContourStrategy() {
     },
     onUp() {
       state.polygonPreview = null;
-      if (baseGrid && points.length > 0) {
-        restoreActiveLayerFromSnapshot(baseGrid);
+      if (session && points.length > 0) {
+        restoreSessionDirty(session, state.grid, markActiveLayerDirtyRect);
         drawPixelPolygon(
           points,
           strokeColor,
@@ -248,10 +338,12 @@ export function createContourStrategy() {
           state.brushSize,
           state.lineStyle || "solid",
         );
+        commitLayerHistoryDelta();
         setStatus({ key: "log.contour_applied" }, false, "pixel");
       }
+      if (session) resetTileSnapshotSession(session);
       points = [];
-      baseGrid = null;
+      session = null;
       renderAll();
     },
   };

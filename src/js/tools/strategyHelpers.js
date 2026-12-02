@@ -2,9 +2,14 @@
  * strategyHelpers.js: Helpers compartidos y fábricas de estrategias (sin acceso al DOM).
  */
 
-import { state, pushLayerState, cloneGrid } from "../core/state.js";
-import { renderAll } from "../canvas/canvas.js";
-import { restoreActiveLayerFromSnapshot } from "./tools.js";
+import { state, pushLayerState, commitLayerHistoryDelta, getGridDims, getSymmetryTransforms } from "../core/state.js";
+import { renderAll, markActiveLayerDirtyRect } from "../canvas/canvas.js";
+import {
+  createTileSnapshotSession,
+  backupSymmetryBox,
+  restoreSessionDirty,
+  resetTileSnapshotSession,
+} from "./previewPatchCore.js";
 
 // --- HELPERS COMUNES DE ESTRATEGIAS (SIN ACCESO AL DOM) ---
 /**
@@ -72,34 +77,86 @@ export function resolveShapeBox(start, x, y, event) {
 }
 
 /**
+ * Calcula el margen seguro en píxeles (`pad`) alrededor del bounding box de una forma
+ * para garantizar que el backup por tiles cubra el grosor de pincel o sello personalizado activo.
+ * @param {number} [brushSize=state.brushSize]
+ * @returns {number}
+ */
+export function getActiveStampPad(brushSize = state.brushSize) {
+  let effective = Math.max(1, Math.round(Number(brushSize) || 1));
+  if (state.activeCustomBrushId && Array.isArray(state.customBrushes)) {
+    const brush = state.customBrushes.find((b) => b.id === state.activeCustomBrushId);
+    if (brush) {
+      effective = Math.max(effective, Number(brush.w) || 1, Number(brush.h) || 1);
+    }
+  }
+  return Math.ceil(effective / 2) + 2;
+}
+
+/**
  * Fábrica de estrategias para formas geométricas con preview en vivo (Línea / Rectángulo).
  */
 export function createShapeStrategy(drawFn) {
   let start = null;
-  let baseGrid = null;
+  let session = null;
+  let lastKey = "";
+
+  const backupForBox = (box, filled) => {
+    const { w, h } = getGridDims();
+    const tiled = state.tiledMode || "none";
+    const tileX = tiled === "x" || tiled === "both";
+    const tileY = tiled === "y" || tiled === "both";
+    const pad = filled ? 2 : getActiveStampPad(state.brushSize);
+    backupSymmetryBox(
+      session,
+      state.grid,
+      Math.min(box.x0, box.x1),
+      Math.min(box.y0, box.y1),
+      Math.max(box.x0, box.x1),
+      Math.max(box.y0, box.y1),
+      pad,
+      getSymmetryTransforms(w, h),
+      tileX,
+      tileY,
+    );
+  };
 
   return {
     onDown({ x, y, button, event }) {
       if (button !== 0 && button !== 2) return;
       pushLayerState();
+      const { w, h } = getGridDims();
       start = { x, y };
-      baseGrid = cloneGrid(state.grid);
+      session = createTileSnapshotSession(w, h);
       const col = resolveStrokeColor(button);
+      const filled = shouldFillShape(event);
       const box = resolveShapeBox(start, x, y, event);
-      drawFn({ start: { x: box.x0, y: box.y0 }, x: box.x1, y: box.y1 }, col, shouldFillShape(event));
+      lastKey = `${box.x0},${box.y0},${box.x1},${box.y1},${col},${filled ? 1 : 0}`;
+      backupForBox(box, filled);
+      drawFn({ start: { x: box.x0, y: box.y0 }, x: box.x1, y: box.y1 }, col, filled);
       renderAll();
     },
     onMove({ x, y, button, event }) {
-      if (!start || !baseGrid) return;
-      restoreActiveLayerFromSnapshot(baseGrid);
+      if (!start || !session) return;
       const col = resolveStrokeColor(button);
+      const filled = shouldFillShape(event);
       const box = resolveShapeBox(start, x, y, event);
-      drawFn({ start: { x: box.x0, y: box.y0 }, x: box.x1, y: box.y1 }, col, shouldFillShape(event));
+      const key = `${box.x0},${box.y0},${box.x1},${box.y1},${col},${filled ? 1 : 0}`;
+      if (key === lastKey) return;
+      lastKey = key;
+      restoreSessionDirty(session, state.grid, markActiveLayerDirtyRect);
+      backupForBox(box, filled);
+      drawFn({ start: { x: box.x0, y: box.y0 }, x: box.x1, y: box.y1 }, col, filled);
       renderAll();
     },
     onUp() {
+      if (session) {
+        commitLayerHistoryDelta();
+        resetTileSnapshotSession(session);
+      }
       start = null;
-      baseGrid = null;
+      session = null;
+      lastKey = "";
     },
   };
 }

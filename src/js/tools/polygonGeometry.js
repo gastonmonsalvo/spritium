@@ -140,6 +140,217 @@ export function traceClosedPolygonOutline(vertices) {
 }
 
 /**
+ * Simplifica un polígono cerrado eliminando vértices intermedios estrictamente colineales
+ * en la misma dirección (`cross === 0 && dot >= 0`), preservando pliegues de 180° y la geometría exacta.
+ * @param {Array<{x: number, y: number}>} vertices
+ * @returns {Array<{x: number, y: number}>}
+ */
+export function simplifyCollinearVertices(vertices) {
+  const verts = normalizePolygonVertices(vertices);
+  if (verts.length <= 3) return verts;
+
+  const out = [];
+  const n = verts.length;
+  for (let i = 0; i < n; i++) {
+    const prev = out.length > 0 ? out[out.length - 1] : verts[n - 1];
+    const curr = verts[i];
+    const next = verts[(i + 1) % n];
+    const dx1 = curr.x - prev.x;
+    const dy1 = curr.y - prev.y;
+    const dx2 = next.x - curr.x;
+    const dy2 = next.y - curr.y;
+    const cross = dx1 * dy2 - dy1 * dx2;
+    const dot = dx1 * dx2 + dy1 * dy2;
+    if (cross === 0 && dot >= 0) continue;
+    out.push(curr);
+  }
+
+  // Verificar cierre circular entre último, primero y segundo vértice
+  while (out.length > 3) {
+    const prev = out[out.length - 1];
+    const curr = out[0];
+    const next = out[1];
+    const dx1 = curr.x - prev.x;
+    const dy1 = curr.y - prev.y;
+    const dx2 = next.x - curr.x;
+    const dy2 = next.y - curr.y;
+    if (dx1 * dy2 - dy1 * dx2 === 0 && dx1 * dx2 + dy1 * dy2 >= 0) {
+      out.shift();
+    } else {
+      break;
+    }
+  }
+
+  return out.length >= 3 ? out : verts;
+}
+
+/**
+ * Recorre los píxeles enteros de un segmento Bresenham invocando `onPoint(x, y)` sin alocar arrays ni objetos.
+ * @param {number} x0
+ * @param {number} y0
+ * @param {number} x1
+ * @param {number} y1
+ * @param {(x: number, y: number) => void} onPoint
+ */
+export function traceBresenhamSegment(x0, y0, x1, y1, onPoint) {
+  let cx = Math.round(x0);
+  let cy = Math.round(y0);
+  const tx = Math.round(x1);
+  const ty = Math.round(y1);
+  if (!Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(tx) || !Number.isFinite(ty)) {
+    return;
+  }
+
+  onPoint(cx, cy);
+  const dx = Math.abs(tx - cx);
+  const dy = Math.abs(ty - cy);
+  const sx = cx < tx ? 1 : -1;
+  const sy = cy < ty ? 1 : -1;
+  let err = dx - dy;
+
+  while (cx !== tx || cy !== ty) {
+    const e2 = 2 * err;
+    if (e2 > -dy) {
+      err -= dy;
+      cx += sx;
+    }
+    if (e2 < dx) {
+      err += dx;
+      cy += sy;
+    }
+    onPoint(cx, cy);
+  }
+}
+
+/**
+ * Rasteriza un polígono arbitrario por spans horizontales `(py, startX, endX)` usando
+ * Edge Buckets por `minY` (Active Edge Table en typed arrays), sin `Set` de strings ni objetos por píxel.
+ * Usa exactamente la convención Even-Odd en centros de píxel `(x + 0.5, y + 0.5)`.
+ * @param {Array<{x: number, y: number}>} vertices
+ * @param {(py: number, startX: number, endX: number) => void} onSpan
+ * @param {{ includeOutline?: boolean }} [options]
+ */
+export function forEachPolygonSpan(vertices, onSpan, options = {}) {
+  if (typeof onSpan !== "function") return;
+  const includeOutline = options?.includeOutline !== false;
+  const verts = simplifyCollinearVertices(vertices);
+  const n = verts.length;
+  if (n === 0) return;
+
+  if (n === 1) {
+    onSpan(verts[0].y, verts[0].x, verts[0].x);
+    return;
+  }
+  if (n === 2) {
+    traceBresenhamSegment(verts[0].x, verts[0].y, verts[1].x, verts[1].y, (px, py) => {
+      onSpan(py, px, px);
+    });
+    return;
+  }
+
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const vy = verts[i].y;
+    if (vy < minY) minY = vy;
+    if (vy > maxY) maxY = vy;
+  }
+
+  const height = maxY - minY + 1;
+  const bucketHead = new Int32Array(height);
+  bucketHead.fill(-1);
+
+  const edgeMinY = new Int32Array(n);
+  const edgeMaxY = new Int32Array(n);
+  const edgeX0 = new Float64Array(n);
+  const edgeInvSlope = new Float64Array(n);
+  const edgeNext = new Int32Array(n);
+  let edgeCount = 0;
+
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    const a = verts[j];
+    const b = verts[i];
+    if (a.y === b.y) {
+      onSpan(a.y, a.x <= b.x ? a.x : b.x, a.x <= b.x ? b.x : a.x);
+      continue;
+    }
+    const top = a.y < b.y ? a : b;
+    const bot = a.y < b.y ? b : a;
+    const idx = edgeCount++;
+    edgeMinY[idx] = top.y;
+    edgeMaxY[idx] = bot.y;
+    edgeX0[idx] = top.x + 0.5;
+    edgeInvSlope[idx] = (bot.x - top.x) / (bot.y - top.y);
+    const bucket = top.y - minY;
+    edgeNext[idx] = bucketHead[bucket];
+    bucketHead[bucket] = idx;
+  }
+
+  /** @type {number[]} */
+  const active = [];
+  /** @type {number[]} */
+  const xs = [];
+
+  for (let row = 0; row < height; row++) {
+    const py = minY + row;
+
+    // Agregar aristas que inician en esta fila
+    let e = bucketHead[row];
+    while (e !== -1) {
+      active.push(e);
+      e = edgeNext[e];
+    }
+
+    // Descartar aristas cuya fila final ya pasó (intervalo semi-abierto [top.y, bot.y))
+    let writeIdx = 0;
+    for (let i = 0; i < active.length; i++) {
+      const ae = active[i];
+      if (edgeMaxY[ae] > py) {
+        active[writeIdx++] = ae;
+      }
+    }
+    active.length = writeIdx;
+
+    const aLen = active.length;
+    if (aLen >= 2) {
+      xs.length = aLen;
+      for (let i = 0; i < aLen; i++) {
+        const ae = active[i];
+        xs[i] = edgeX0[ae] + (py - edgeMinY[ae]) * edgeInvSlope[ae];
+      }
+      // Insertion sort (ultra-rápido para <= 16 intersecciones por fila)
+      for (let i = 1; i < aLen; i++) {
+        const val = xs[i];
+        let k = i - 1;
+        while (k >= 0 && xs[k] > val) {
+          xs[k + 1] = xs[k];
+          k--;
+        }
+        xs[k + 1] = val;
+      }
+      for (let k = 0; k + 1 < aLen; k += 2) {
+        const startX = Math.ceil(xs[k] - 0.5);
+        const endX = Math.floor(xs[k + 1] - 0.5);
+        if (startX <= endX) {
+          onSpan(py, startX, endX);
+        }
+      }
+    }
+  }
+
+  if (includeOutline) {
+    for (let i = 0; i < n; i++) {
+      const a = verts[i];
+      const b = verts[(i + 1) % n];
+      if (a.y === b.y) continue; // Ya emitida como span horizontal arriba
+      traceBresenhamSegment(a.x, a.y, b.x, b.y, (px, py) => {
+        onSpan(py, px, px);
+      });
+    }
+  }
+}
+
+/**
  * Rasteriza el relleno interior de un polígono arbitrario (convexo, cóncavo o auto-intersectante)
  * usando regla par-impar (Even-Odd) Scanline en centros de píxel (x + 0.5, y + 0.5).
  * Por defecto incluye además el perímetro Bresenham cerrado para evitar huecos en puntas finas.

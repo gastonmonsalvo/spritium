@@ -3,6 +3,7 @@
  */
 
 import { state, pushState, getGridDims, isSymmetryActive, getSymmetryPoints } from "../core/state.js";
+import { markActiveLayerDirtyRect } from "../canvas/canvas.js";
 import { isInsideSelection, wrapCoordX, wrapCoordY } from "./selectionOps.js";
 
 // --- SCANLINE FLOOD FILL ITERATIVO (STACK-SAFE) ---
@@ -168,38 +169,82 @@ export function pickColorAt(x, y, updateUIFn, isSecondary = false) {
  * @returns {boolean} True si se eliminó al menos un píxel.
  */
 export function removeConnectedColor(startX, startY) {
+  const { w: gw, h: gh } = getGridDims();
+  if (startX < 0 || startX >= gw || startY < 0 || startY >= gh) return false;
   const targetColor = state.grid[startY]?.[startX];
   if (targetColor === undefined || targetColor === 0) return false;
 
-  const size = state.gridSize;
-  const { w: gw, h: gh } = getGridDims();
-  const visited = new Uint8Array(gw * gh);
-  const queue = [[startX, startY]];
-  visited[startY * gw + startX] = 1;
-  let head = 0;
+  const grid = state.grid;
+  let stackCap = Math.max(1024, Math.min(gw * gh * 2, 65536));
+  let stack = new Int32Array(stackCap);
+  let sp = 0;
+  const pushSpan = (x, y) => {
+    if (sp + 2 > stackCap) {
+      stackCap *= 2;
+      const next = new Int32Array(stackCap);
+      next.set(stack);
+      stack = next;
+    }
+    stack[sp++] = x;
+    stack[sp++] = y;
+  };
 
-  while (head < queue.length) {
-    const [cx, cy] = queue[head++];
-    state.grid[cy][cx] = 0;
+  pushSpan(startX, startY);
+  let minX = gw;
+  let minY = gh;
+  let maxX = -1;
+  let maxY = -1;
 
-    const neighbors = [
-      [cx + 1, cy],
-      [cx - 1, cy],
-      [cx, cy + 1],
-      [cx, cy - 1],
-    ];
+  while (sp > 0) {
+    const cy = stack[--sp];
+    const seedX = stack[--sp];
+    const row = grid[cy];
+    if (!row || row[seedX] !== targetColor) continue;
 
-    for (const [nx, ny] of neighbors) {
-      if (nx >= 0 && nx < gw && ny >= 0 && ny < gh) {
-        const idx = ny * gw + nx;
-        if (!visited[idx] && state.grid[ny][nx] === targetColor) {
-          visited[idx] = 1;
-          queue.push([nx, ny]);
+    let lx = seedX;
+    while (lx > 0 && row[lx - 1] === targetColor) lx--;
+    let rx = seedX;
+    while (rx + 1 < gw && row[rx + 1] === targetColor) rx++;
+
+    for (let x = lx; x <= rx; x++) {
+      row[x] = 0;
+    }
+    if (lx < minX) minX = lx;
+    if (rx > maxX) maxX = rx;
+    if (cy < minY) minY = cy;
+    if (cy > maxY) maxY = cy;
+
+    if (cy > 0) {
+      const upRow = grid[cy - 1];
+      let inSpan = false;
+      for (let x = lx; x <= rx; x++) {
+        if (upRow[x] === targetColor) {
+          if (!inSpan) {
+            pushSpan(x, cy - 1);
+            inSpan = true;
+          }
+        } else {
+          inSpan = false;
+        }
+      }
+    }
+    if (cy + 1 < gh) {
+      const downRow = grid[cy + 1];
+      let inSpan = false;
+      for (let x = lx; x <= rx; x++) {
+        if (downRow[x] === targetColor) {
+          if (!inSpan) {
+            pushSpan(x, cy + 1);
+            inSpan = true;
+          }
+        } else {
+          inSpan = false;
         }
       }
     }
   }
 
+  if (maxX >= minX) markActiveLayerDirtyRect(minX, minY, maxX, maxY);
   state.isDirtySinceImport = true;
   return true;
 }
@@ -214,15 +259,32 @@ export function removeConnectedColor(startX, startY) {
 export function replaceColorInActiveLayer(targetColorIndex, replacementColorIndex) {
   if (targetColorIndex === undefined || targetColorIndex === replacementColorIndex) return false;
   const { w, h } = getGridDims();
-  const hasSelection = Boolean(state.selection);
-  let changed = false;
+  const sel = state.selection;
+  const hasSelection = Boolean(sel);
+  const yStart = hasSelection ? Math.max(0, sel.y) : 0;
+  const yEnd = hasSelection ? Math.min(h - 1, sel.y + sel.h - 1) : h - 1;
+  const xStart = hasSelection ? Math.max(0, sel.x) : 0;
+  const xEnd = hasSelection ? Math.min(w - 1, sel.x + sel.w - 1) : w - 1;
+  const selMask = hasSelection ? sel.mask : null;
 
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      if (hasSelection && !isInsideSelection(x, y)) continue;
-      if (state.grid[y][x] === targetColorIndex) {
-        state.grid[y][x] = replacementColorIndex;
+  let changed = false;
+  let minX = w;
+  let minY = h;
+  let maxX = -1;
+  let maxY = -1;
+
+  for (let y = yStart; y <= yEnd; y++) {
+    const row = state.grid[y];
+    const maskRowOff = selMask ? (y - sel.y) * sel.w - sel.x : 0;
+    for (let x = xStart; x <= xEnd; x++) {
+      if (selMask && selMask[maskRowOff + x] !== 1) continue;
+      if (row[x] === targetColorIndex) {
+        row[x] = replacementColorIndex;
         changed = true;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
       }
     }
   }
@@ -244,6 +306,7 @@ export function replaceColorInActiveLayer(targetColorIndex, replacementColorInde
   }
 
   if (changed) {
+    if (maxX >= minX) markActiveLayerDirtyRect(minX, minY, maxX, maxY);
     state.isDirtySinceImport = true;
   }
   return changed;
