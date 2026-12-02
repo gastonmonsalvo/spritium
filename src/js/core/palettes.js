@@ -43,7 +43,7 @@ export const GENERIC_PALETTES = {
       13: "#1b2632", 14: "#005784", 15: "#31a2f2", 16: "#b2dcef",
     },
   },
-  gameboy: {
+  DMG_01: {
     colors: {
       0: null,
       1: "#0f380f",

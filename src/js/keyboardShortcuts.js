@@ -70,7 +70,8 @@ export function getActiveFocusZone() {
 /** Ejecuta deshacer sobre el historial de estados y actualiza el mensaje de estado. */
 export function performUndo() {
   if (state.freeTransform) { cancelFreeTransform(); return; }
-  if (TOOL_STRATEGIES.polygon?.hasPendingSession?.()) { TOOL_STRATEGIES.polygon.undoLastVertex(); return; }
+  if (TOOL_STRATEGIES.line?.isBending?.()) { TOOL_STRATEGIES.line.cancelBend(); return; }
+  if (TOOL_STRATEGIES.polygon?.hasPendingSession?.()) { TOOL_STRATEGIES.polygon.cancelPolygon(); return; }
   if (undo()) {
     syncCanvasColorsToPalette();
     setStatus({ key: "log.undo_applied" }, false, "pixel");
