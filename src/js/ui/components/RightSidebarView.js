@@ -260,21 +260,25 @@ export function renderRightSidebarHtml() {
             <div class="hue-shift-group-title" data-i18n="hueshift.dark">${tAttr("hueshift.dark")}</div>
             <div class="hue-shift-row">
               <label for="hsDarkHue" data-i18n="hueshift.hue">${tAttr("hueshift.hue")}</label>
+              <input type="range" id="hsDarkHueRange" class="hue-shift-range" min="0" max="180" step="1" value="10" aria-label="${tAttr("hueshift.dark")} ${tAttr("hueshift.hue")}" />
               <input type="number" id="hsDarkHue" class="hue-shift-input" min="0" max="180" step="1" value="10" />
               <button type="button" class="tool-btn hue-shift-dir-btn" data-hs-invert="dark.hue" data-i18n-title="hueshift.invert_dir" title="${tAttr("hueshift.invert_dir")}">⇄</button>
             </div>
             <div class="hue-shift-row">
               <label for="hsDarkSat" data-i18n="hueshift.sat">${tAttr("hueshift.sat")}</label>
+              <input type="range" id="hsDarkSatRange" class="hue-shift-range" min="0" max="100" step="1" value="10" aria-label="${tAttr("hueshift.dark")} ${tAttr("hueshift.sat")}" />
               <input type="number" id="hsDarkSat" class="hue-shift-input" min="0" max="100" step="1" value="10" />
               <button type="button" class="tool-btn hue-shift-dir-btn" data-hs-invert="dark.sat" data-i18n-title="hueshift.invert_dir" title="${tAttr("hueshift.invert_dir")}">⇄</button>
             </div>
             <div class="hue-shift-row">
               <label for="hsDarkLight" data-i18n="hueshift.lightness">${tAttr("hueshift.lightness")}</label>
+              <input type="range" id="hsDarkLightRange" class="hue-shift-range" min="0" max="100" step="1" value="15" aria-label="${tAttr("hueshift.dark")} ${tAttr("hueshift.lightness")}" />
               <input type="number" id="hsDarkLight" class="hue-shift-input" min="0" max="100" step="1" value="15" />
               <button type="button" class="tool-btn hue-shift-dir-btn" data-hs-invert="dark.light" data-i18n-title="hueshift.invert_dir" title="${tAttr("hueshift.invert_dir")}">⇄</button>
             </div>
             <div class="hue-shift-row">
               <label for="hsDarkMult" data-i18n="hueshift.multiplier">${tAttr("hueshift.multiplier")}</label>
+              <input type="range" id="hsDarkMultRange" class="hue-shift-range" min="0.5" max="5" step="0.5" value="1" aria-label="${tAttr("hueshift.dark")} ${tAttr("hueshift.multiplier")}" />
               <input type="number" id="hsDarkMult" class="hue-shift-input" min="0.5" max="5" step="0.5" value="1" />
               <span class="hue-shift-dir-spacer"></span>
             </div>
@@ -283,21 +287,25 @@ export function renderRightSidebarHtml() {
             <div class="hue-shift-group-title" data-i18n="hueshift.light">${tAttr("hueshift.light")}</div>
             <div class="hue-shift-row">
               <label for="hsLightHue" data-i18n="hueshift.hue">${tAttr("hueshift.hue")}</label>
+              <input type="range" id="hsLightHueRange" class="hue-shift-range" min="0" max="180" step="1" value="10" aria-label="${tAttr("hueshift.light")} ${tAttr("hueshift.hue")}" />
               <input type="number" id="hsLightHue" class="hue-shift-input" min="0" max="180" step="1" value="10" />
               <button type="button" class="tool-btn hue-shift-dir-btn" data-hs-invert="light.hue" data-i18n-title="hueshift.invert_dir" title="${tAttr("hueshift.invert_dir")}">⇄</button>
             </div>
             <div class="hue-shift-row">
               <label for="hsLightSat" data-i18n="hueshift.sat">${tAttr("hueshift.sat")}</label>
+              <input type="range" id="hsLightSatRange" class="hue-shift-range" min="0" max="100" step="1" value="10" aria-label="${tAttr("hueshift.light")} ${tAttr("hueshift.sat")}" />
               <input type="number" id="hsLightSat" class="hue-shift-input" min="0" max="100" step="1" value="10" />
               <button type="button" class="tool-btn hue-shift-dir-btn" data-hs-invert="light.sat" data-i18n-title="hueshift.invert_dir" title="${tAttr("hueshift.invert_dir")}">⇄</button>
             </div>
             <div class="hue-shift-row">
               <label for="hsLightLight" data-i18n="hueshift.lightness">${tAttr("hueshift.lightness")}</label>
+              <input type="range" id="hsLightLightRange" class="hue-shift-range" min="0" max="100" step="1" value="15" aria-label="${tAttr("hueshift.light")} ${tAttr("hueshift.lightness")}" />
               <input type="number" id="hsLightLight" class="hue-shift-input" min="0" max="100" step="1" value="15" />
               <button type="button" class="tool-btn hue-shift-dir-btn" data-hs-invert="light.light" data-i18n-title="hueshift.invert_dir" title="${tAttr("hueshift.invert_dir")}">⇄</button>
             </div>
             <div class="hue-shift-row">
               <label for="hsLightMult" data-i18n="hueshift.multiplier">${tAttr("hueshift.multiplier")}</label>
+              <input type="range" id="hsLightMultRange" class="hue-shift-range" min="0.5" max="5" step="0.5" value="2" aria-label="${tAttr("hueshift.light")} ${tAttr("hueshift.multiplier")}" />
               <input type="number" id="hsLightMult" class="hue-shift-input" min="0.5" max="5" step="0.5" value="2" />
               <span class="hue-shift-dir-spacer"></span>
             </div>

@@ -381,7 +381,7 @@ export function toggleWin98Theme() {
 }
 
 /**
- * Activa o desactiva el tema easter egg Windows 98 al clickear 7 veces el logo en About (solo por sesión).
+ * Activa o desactiva el tema easter egg Windows 98 al clickear 8 veces el logo en About (solo por sesión).
  */
 export function triggerWin98EasterEgg() {
   const now = Date.now();
@@ -391,7 +391,7 @@ export function triggerWin98EasterEgg() {
   win98EggLastClickAt = now;
   win98EggClicks += 1;
 
-  if (win98EggClicks < 7) return;
+  if (win98EggClicks < 8) return;
   resetWin98EasterEggClicks();
   toggleWin98Theme();
 }

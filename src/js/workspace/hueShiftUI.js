@@ -72,6 +72,8 @@ function syncInputsFromConfig() {
   for (const [id, val] of map) {
     const el = /** @type {HTMLInputElement|null} */ (document.getElementById(id));
     if (el && Number(el.value) !== val) el.value = String(val);
+    const rangeEl = /** @type {HTMLInputElement|null} */ (document.getElementById(`${id}Range`));
+    if (rangeEl && Number(rangeEl.value) !== val) rangeEl.value = String(val);
   }
 
   for (const btn of document.querySelectorAll("[data-hs-invert]")) {
@@ -158,21 +160,34 @@ export function initHueShiftPanel() {
 
   const bindField = (id, branch, field) => {
     const el = /** @type {HTMLInputElement|null} */ (document.getElementById(id));
-    if (!el) return;
-    const onUpdate = () => {
-      if (el.value === "") return;
+    const rangeEl = /** @type {HTMLInputElement|null} */ (document.getElementById(`${id}Range`));
+    const applyValue = (rawVal, peerEl) => {
+      if (rawVal === "") return;
       hueShiftConfig = normalizeHueShiftConfig({
         ...hueShiftConfig,
-        [branch]: { ...hueShiftConfig[branch], [field]: Number(el.value) },
+        [branch]: { ...hueShiftConfig[branch], [field]: Number(rawVal) },
       });
+      const normalizedVal = hueShiftConfig[branch][field];
+      if (peerEl && Number(peerEl.value) !== normalizedVal) {
+        peerEl.value = String(normalizedVal);
+      }
       saveConfig();
       renderHueShiftRamp();
     };
-    el.addEventListener("input", onUpdate);
-    el.addEventListener("change", () => {
-      onUpdate();
-      syncInputsFromConfig();
-    });
+    if (el) {
+      el.addEventListener("input", () => applyValue(el.value, rangeEl));
+      el.addEventListener("change", () => {
+        applyValue(el.value, rangeEl);
+        syncInputsFromConfig();
+      });
+    }
+    if (rangeEl) {
+      rangeEl.addEventListener("input", () => applyValue(rangeEl.value, el));
+      rangeEl.addEventListener("change", () => {
+        applyValue(rangeEl.value, el);
+        syncInputsFromConfig();
+      });
+    }
   };
 
   bindField("hsDarkHue", "dark", "hue");
