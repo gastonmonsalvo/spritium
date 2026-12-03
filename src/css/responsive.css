@@ -93,8 +93,18 @@
   }
 }
 
-/* 3. Ventana angosta y Tablet horizontal-chica */
+/* 3. Ventana angosta y Notebook compacta (ej. 1280x720 @ 150% = 853px, split-screen) */
 @media (max-width: 960px) {
+  #sidebar {
+    width: 208px;
+    min-width: 175px;
+  }
+
+  #rightSidebar {
+    width: 212px;
+    min-width: 180px;
+  }
+
   #topBar {
     height: auto;
     min-height: 36px;
@@ -115,8 +125,8 @@
   }
 }
 
-/* 4. Tablet Portrait y Teléfonos: lienzo SIEMPRE visible arriba y paneles como drawers desplegables */
-@media (max-width: 860px) {
+/* 4. Tablet Portrait y Teléfonos (<= 768px): lienzo SIEMPRE visible arriba y paneles como drawers desplegables */
+@media (max-width: 768px) {
   body,
   #app {
     height: 100dvh;
@@ -449,26 +459,24 @@
   }
 }
 
-/* 7. Compatibilidad con Pantallas Táctiles y Stylus (iPad, Android, Pen Displays) */
-@media (min-width: 861px) and (pointer: fine) {
+/* 7. Compatibilidad con Pantallas Táctiles y Stylus (desacoplada del ancho de ventana) */
+@media (hover: hover) and (pointer: fine) {
   .help-section--touch {
     display: none;
   }
 }
 
-@media (max-width: 860px) {
+@media (hover: none) and (pointer: coarse) {
   .help-section:not(.help-section--touch) {
     display: none;
   }
 }
 
-@media (pointer: coarse), (max-width: 860px) {
+@media (pointer: coarse) {
   .help-section--touch {
     order: -1;
   }
-}
 
-@media (pointer: coarse) {
   #paintCanvas,
   #rulerTop,
   #rulerLeft {

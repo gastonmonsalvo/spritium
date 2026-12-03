@@ -6,6 +6,7 @@
 import { CANVAS_PX, state, getGridDims, isSymmetryActive, getSymmetryPivot } from "../core/state.js";
 import { computeRulerMetrics } from "./rulersCore.js";
 import { getVisibleSymmetryAxesFlags } from "./symmetryDragCore.js";
+import { isCoarsePointer } from "../ui/viewport.js";
 
 export { getTickStep, resolveRulerSteps, computeRulerMetrics } from "./rulersCore.js";
 
@@ -190,7 +191,7 @@ export function renderRulers() {
   const guides = Array.isArray(state.rulerGuides) ? state.rulerGuides : [];
   const drag = state.activeGuideDrag?.valid ? state.activeGuideDrag : null;
   const allGuides = drag ? [...guides, drag] : guides;
-  const isTouchLike = typeof window !== "undefined" && (window.matchMedia?.("(pointer: coarse)")?.matches || window.innerWidth <= 860);
+  const isTouchLike = state.lastPointerType === "touch" || isCoarsePointer();
   const halfW = isTouchLike ? 7 : 5.5;
   const triH = isTouchLike ? 11 : 9;
   for (const g of allGuides) {

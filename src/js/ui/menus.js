@@ -6,6 +6,7 @@ import { refreshIcons } from "./status.js";
 import { i18n } from "../i18n/I18nService.js";
 import { resetWin98EasterEggClicks } from "./theme.js";
 import { syncActionAvailability } from "./actionAvailability.js";
+import { isMobileViewport } from "./viewport.js";
 
 /** Abre el modal de atajos de teclado y refresca sus íconos. */
 export function openHelpModal() {
@@ -209,7 +210,7 @@ export function setupTopMenu() {
       subMenu.style.top = "";
       const vw = typeof window !== "undefined" ? window.innerWidth : 0;
       const vh = typeof window !== "undefined" ? window.innerHeight : 0;
-      if (vw && vw > 860) {
+      if (vw && !isMobileViewport(vw)) {
         const r = subMenu.getBoundingClientRect();
         if (r.right > vw - 8) subMenu.classList.add("submenu-flip-left");
         if (vh && r.bottom > vh - 10) {
@@ -224,7 +225,7 @@ export function setupTopMenu() {
     triggerBtn?.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const isMobile = typeof window !== "undefined" && window.innerWidth <= 860;
+      const isMobile = isMobileViewport();
       if (isMobile) {
         const willOpen = !subItem.classList.contains("submenu-open");
         const parentContainer = subItem.parentElement;
@@ -263,7 +264,7 @@ export function setupTopMenu() {
 
     const vw = typeof window !== "undefined" ? window.innerWidth : 0;
     const vh = typeof window !== "undefined" ? window.innerHeight : 0;
-    if (vw && vw <= 860) {
+    if (vw && isMobileViewport(vw)) {
       const margin = 8;
       const triggerRect = item.querySelector(".menu-trigger")?.getBoundingClientRect();
       const top = triggerRect ? Math.round(triggerRect.bottom + 4) : 44;
@@ -307,7 +308,7 @@ export function setupTopMenu() {
     });
 
     item.addEventListener("pointerenter", (e) => {
-      if (e.pointerType !== "mouse" || (typeof window !== "undefined" && window.innerWidth <= 860)) return;
+      if (e.pointerType !== "mouse" || isMobileViewport()) return;
       if (items.some((other) => other !== item && other.classList.contains("open"))) {
         closeAll();
         item.classList.add("open");

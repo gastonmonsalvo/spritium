@@ -12,6 +12,7 @@ import {
   applyTheme,
 } from "./paletteThemeService.js";
 import { createNewCustomPalette } from "./paletteIO.js";
+import { isMobileViewport } from "../ui/viewport.js";
 import {
   classifyPaletteEntry,
   extractPalettePreviewSwatches,
@@ -32,7 +33,7 @@ function positionPaletteMenu() {
   }
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  if (vw <= 860) {
+  if (isMobileViewport(vw)) {
     const width = Math.min(340, vw - 24);
     const maxH = Math.min(440, vh - 80);
     menu.style.width = `${width}px`;

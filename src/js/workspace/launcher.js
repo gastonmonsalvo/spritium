@@ -13,6 +13,7 @@ import {
   clonePaletteMap,
 } from "../core/state.js";
 import { resetLayersWithGrid } from "./layers.js";
+import { isMobileViewport } from "../ui/viewport.js";
 import { resetFramesWithCurrentLayers } from "./frames.js";
 import {
   populateThemeSelect,
@@ -93,7 +94,7 @@ export function hideLauncher() {
   document.body?.classList.remove("is-launching");
   const overlay = document.getElementById("launcherOverlay");
   if (overlay) overlay.classList.add("hidden");
-  if (typeof window !== "undefined" && window.innerWidth <= 860) {
+  if (isMobileViewport()) {
     requestAnimationFrame(() => fitZoomToViewport());
   }
 }

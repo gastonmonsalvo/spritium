@@ -207,7 +207,7 @@
   display: flex;
 }
 
-@media (min-width: 861px) and (hover: hover) {
+@media (min-width: 769px) and (hover: hover) {
   .menu-submenu-item:hover > .menu-submenu,
   .menu-submenu-item:focus-within > .menu-submenu {
     display: flex;

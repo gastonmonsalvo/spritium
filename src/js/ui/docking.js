@@ -14,6 +14,7 @@ import {
   resetDockedPanels,
 } from "./dockingLayoutStorage.js";
 import { setupDockableModule } from "./dockingDragController.js";
+import { isMobileViewport } from "./viewport.js";
 
 export { LAYOUT_STORAGE_KEY, restoreLayoutState, resetDockedPanels };
 
@@ -41,12 +42,12 @@ function syncMobileDockButtons() {
 }
 
 /**
- * Alterna un panel como drawer desplegable en pantallas móviles (`<= 860px`),
+ * Alterna un panel como drawer desplegable en pantallas móviles (`<= 768px`),
  * cerrando los otros dos paneles para mantener el lienzo siempre visible.
  * @param {"left"|"right"|"colors"|"bottom"} side - Panel o pestaña móvil a abrir o cerrar.
  */
 export function toggleMobileDrawer(side) {
-  const isMobile = typeof window !== "undefined" && window.innerWidth <= 860;
+  const isMobile = isMobileViewport();
   const rightSidebar = document.getElementById("rightSidebar");
   const targets = {
     left: { el: document.getElementById("sidebar"), toggle: toggleLeftPanel },
@@ -80,9 +81,9 @@ export function toggleMobileDrawer(side) {
   syncMobileDockButtons();
 }
 
-/** Cierra cualquier drawer móvil abierto en pantallas `<= 860px`. */
+/** Cierra cualquier drawer móvil abierto en pantallas `<= 768px`. */
 export function closeMobileDrawers() {
-  if (typeof window === "undefined" || window.innerWidth > 860) return false;
+  if (!isMobileViewport()) return false;
   let closedAny = false;
   const pairs = [
     [document.getElementById("sidebar"), toggleLeftPanel],
@@ -207,7 +208,7 @@ export function setupPanelControls() {
   restoreLayoutState();
 
   // En móvil/tablet vertical, arrancar con los drawers colapsados para dejar el lienzo 100% visible
-  if (typeof window !== "undefined" && window.innerWidth <= 860) {
+  if (isMobileViewport()) {
     if (sidebar && !sidebar.classList.contains("collapsed")) toggleLeftPanel();
     if (rightSidebar && !rightSidebar.classList.contains("collapsed")) toggleRightPanel();
     const moduleFrames = document.getElementById("moduleFrames");

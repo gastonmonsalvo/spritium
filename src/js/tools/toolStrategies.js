@@ -13,6 +13,7 @@ import {
 import { createPixelPerfectSession, stepPixelPerfectSession } from "./pixelPerfectCore.js";
 import { wrapCoordX, wrapCoordY } from "./selectionOps.js";
 import { getBrushShapeOffsets } from "./customBrushCore.js";
+import { isCoarsePointer } from "../ui/viewport.js";
 import {
   applyToolAt,
   pickColorAt,
@@ -456,11 +457,11 @@ const eyedropperStrategy = {
   onDown({ x, y, button }) {
     if (button !== 0 && button !== 2) return;
     pickColorAt(x, y, highlightCurrentSwatch, button === 2);
-    const isTouchOrMobile =
+    const isTouchOrPen =
       state.lastPointerType === "touch" ||
       state.lastPointerType === "pen" ||
-      (typeof window !== "undefined" && window.innerWidth <= 860);
-    if (button === 0 && isTouchOrMobile) {
+      (!state.lastPointerType && isCoarsePointer());
+    if (button === 0 && isTouchOrPen) {
       restorePreviousToolAfterEyedropper();
     }
   },

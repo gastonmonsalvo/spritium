@@ -18,6 +18,7 @@ import {
   rotate180SelectionOrCanvas,
 } from "../tools/transforms.js";
 import { setStatus, refreshIcons } from "./index.js";
+import { isMobileViewport } from "./viewport.js";
 import { i18n } from "../i18n/I18nService.js";
 
 /**
@@ -69,7 +70,7 @@ export function openFloatingContextMenu(clientX, clientY, headerText, items) {
   const left = vw <= 640
     ? Math.max(12, Math.round((vw - mw) / 2))
     : Math.max(8, Math.min(clientX, vw - mw - 8));
-  const bottomPad = vw <= 860 ? 60 : 8;
+  const bottomPad = isMobileViewport(vw) ? 60 : 8;
   const top = Math.max(8, Math.min(clientY, vh - mh - bottomPad));
   menu.style.left = `${left}px`;
   menu.style.top = `${top}px`;

@@ -5,6 +5,7 @@
 import { state, subscribe, notify } from "../core/state.js";
 import { renderAll } from "../canvas/canvas.js";
 import { setStatus } from "./status.js";
+import { isMobileViewport } from "./viewport.js";
 import { refreshCanvasToolCursor, getReticleSvgBody } from "./cursors.js";
 import { encodeReticleCode, decodeReticleCode } from "./reticleShareCode.js";
 import { openCustomRgbaPopover, closeRgbaPopover } from "./rgbaPopover.js";
@@ -238,7 +239,7 @@ export function initPreferencesModal() {
   const resizeHandle = document.getElementById("prefResizeHandle");
   const btnMax = document.getElementById("btnPrefMaximize");
 
-  const isMobileLayout = () => window.innerWidth <= 860;
+  const isMobileLayout = () => isMobileViewport();
 
   const clampCardToViewport = () => {
     if (!card || isMobileLayout() || card.classList.contains("is-maximized")) return;

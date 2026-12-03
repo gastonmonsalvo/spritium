@@ -3,6 +3,7 @@
  */
 
 import { setStatus } from "./status.js";
+import { isMobileViewport } from "./viewport.js";
 import { i18n } from "../i18n/I18nService.js";
 import { renderPreview } from "../canvas/canvas.js";
 import {
@@ -184,7 +185,7 @@ export function floatModuleAt(moduleEl, floatBtn, left, top, { persist = true, w
 }
 
 function applyDefaultFloatingModules() {
-  if (typeof window !== "undefined" && window.innerWidth <= 860) return;
+  if (isMobileViewport()) return;
   for (const def of DOCK_MODULES) {
     if (!def.defaultFloat) continue;
     const el = document.getElementById(def.id);
@@ -202,7 +203,7 @@ export function restoreLayoutState() {
       localStorage.getItem(LEGACY_LAYOUT_STORAGE_KEY),
     );
     if (!parsed) { applyDefaultFloatingModules(); syncDockContainersVisibility(); return; }
-    const isMobile = typeof window !== "undefined" && window.innerWidth <= 860;
+    const isMobile = isMobileViewport();
     const orderedDefs = [...DOCK_MODULES].sort((a, b) => (parsed?.[a.id]?.order ?? 99) - (parsed?.[b.id]?.order ?? 99));
     for (const def of orderedDefs) {
       const el = document.getElementById(def.id), floatBtn = document.getElementById(def.btnId), cfg = parsed?.[def.id];
