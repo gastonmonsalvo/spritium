@@ -27,12 +27,30 @@ function positionPaletteMenu() {
   const trigger = document.getElementById("btnPaletteDropdown");
   const menu = document.getElementById("paletteDropdownMenu");
   if (!trigger || !menu) return;
+  if (menu.parentElement !== document.body) {
+    document.body.appendChild(menu);
+  }
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  if (vw <= 860) {
+    const width = Math.min(340, vw - 24);
+    const maxH = Math.min(440, vh - 80);
+    menu.style.width = `${width}px`;
+    menu.style.maxHeight = `${maxH}px`;
+    const menuH = Math.min(maxH, menu.scrollHeight || 340);
+    menu.style.left = `${Math.max(12, Math.round((vw - width) / 2))}px`;
+    menu.style.top = `${Math.max(24, Math.round((vh - menuH) / 2))}px`;
+    return;
+  }
+
   const rect = trigger.getBoundingClientRect();
-  const width = Math.min(310, Math.max(256, Math.round(rect.width)));
+  const width = Math.min(vw - 16, Math.min(310, Math.max(256, Math.round(rect.width))));
+  const maxH = Math.min(370, vh - 24);
   menu.style.width = `${width}px`;
-  const menuH = Math.min(370, menu.scrollHeight || 320);
-  const left = Math.max(8, Math.min(window.innerWidth - width - 8, rect.right - width));
-  const fitsBelow = rect.bottom + 4 + menuH <= window.innerHeight - 8;
+  menu.style.maxHeight = `${maxH}px`;
+  const menuH = Math.min(maxH, menu.scrollHeight || 320);
+  const left = Math.max(8, Math.min(vw - width - 8, rect.right - width));
+  const fitsBelow = rect.bottom + 4 + menuH <= vh - 8;
   const top = fitsBelow ? rect.bottom + 4 : Math.max(8, rect.top - menuH - 4);
   menu.style.left = `${left}px`;
   menu.style.top = `${top}px`;
