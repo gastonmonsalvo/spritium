@@ -137,7 +137,7 @@ export const state = {
   currentTool: "pencil",
   brushSize: 1,
   activeBrushPattern: "solid", // "solid" | "checker" | "diag" | "diag2" | "dots"
-  brushShape: "square", // "square" | "circle" | "line"
+  brushShape: "square", // "square" | "circle" | "line" | "lineV"
   /** @type {{ x: number, y: number } | null} */
   patternAnchor: null,
   activeCustomBrushId: null,
@@ -146,7 +146,8 @@ export const state = {
   lineMode: "straight", // "straight" | "curve"
   /** @type {"solid" | "dotted" | "dashed" | "dashdot"} */
   lineStyle: "solid",
-  curveControlPoints: 1, // 1 | 2 | 3 puntos de curvatura
+  curveControlPoints: 1, // 1 | 2 | 3 puntos de curvatura (legacy)
+  vectorCurvePreview: null,
   fillPolygons: true,
   noiseBrushMode: "monochrome", // "monochrome" | "rgb" | "grayscale"
   currentColorIndex: 1,

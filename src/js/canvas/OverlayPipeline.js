@@ -12,6 +12,7 @@ import {
   drawFreeTransformOverlay,
   drawLassoPreview,
   drawPolygonPreview,
+  drawVectorCurveOverlay,
 } from "./SelectionOverlayRenderer.js";
 import { drawPixelCursorOverlay } from "./CursorPreviewOverlay.js";
 
@@ -89,6 +90,7 @@ export function drawSelectionAndGizmosOverlay(ctx, cellSize, tileOriginX, tileOr
   ctx.translate(tileOriginX, tileOriginY);
   drawLassoPreview(ctx, cellSize, state.lassoPreview);
   drawPolygonPreview(ctx, cellSize, state.polygonPreview);
+  drawVectorCurveOverlay(ctx, cellSize, zoom, state.vectorCurvePreview);
 
   if (state.selection && !state.freeTransform) {
     drawSelectionOverlay(ctx, cellSize);

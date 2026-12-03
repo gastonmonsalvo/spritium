@@ -99,6 +99,7 @@ body .dock-module.module-floating {
 #moduleImport.module-floating,
 #moduleZoom.module-floating,
 #moduleColors.module-floating,
+#moduleHueShift.module-floating,
 #moduleLayers.module-floating {
   width: 276px;
 }

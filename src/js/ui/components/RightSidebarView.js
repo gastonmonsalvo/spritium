@@ -130,7 +130,29 @@ export function renderRightSidebarHtml() {
           </div>
 
           <div style="display: flex; flex-direction: column; gap: 5px">
-            <select id="themeSelect" style="width: 100%; font-size: 11px"></select>
+            <div id="palettePicker" class="palette-picker">
+              <button type="button" id="btnPaletteDropdown" class="palette-picker-trigger" aria-expanded="false" aria-controls="paletteDropdownMenu" data-i18n-title="title.select_palette" title="${tAttr("title.select_palette")}">
+                <div class="palette-trigger-top">
+                  <span id="activePaletteName" class="palette-trigger-name">DB32</span>
+                  <span id="activePaletteCount" class="palette-trigger-count">32</span>
+                  <span class="palette-picker-arrow" aria-hidden="true">▾</span>
+                </div>
+                <div id="activePaletteStrip" class="palette-trigger-strip" aria-hidden="true"></div>
+              </button>
+              <div id="paletteDropdownMenu" class="palette-picker-menu" role="listbox" data-i18n-aria-label="title.select_palette" aria-label="${tAttr("title.select_palette")}">
+                <div class="palette-picker-tabs">
+                  <button type="button" id="paletteTabPreset" class="palette-picker-tab active" data-palette-tab="preset" data-i18n="palette.tab_preset">${tAttr("palette.tab_preset")}</button>
+                  <button type="button" id="paletteTabCustom" class="palette-picker-tab" data-palette-tab="custom" data-i18n="palette.tab_custom">${tAttr("palette.tab_custom")}</button>
+                </div>
+                <div class="palette-picker-search-wrap">
+                  <input type="text" id="paletteSearchInput" class="palette-picker-search" data-i18n-placeholder="palette.search_placeholder" placeholder="${tAttr("palette.search_placeholder")}" autocomplete="off" />
+                </div>
+                <div id="paletteCardsList" class="palette-picker-list"></div>
+                <div class="palette-picker-footer">
+                  <button type="button" id="btnPalettePickerNew" class="tool-btn palette-picker-new-btn" data-i18n="palette.new">${tAttr("palette.new")}</button>
+                </div>
+              </div>
+            </div>
             <div class="menu-item" id="reduceMenuItem" style="width: 100%">
               <button type="button" class="tool-btn" id="btnReduceDropdown" style="width: 100%; font-size: 11px; padding: 5px 7px" data-i18n-title="title.reduce_palette" title="${tAttr("title.reduce_palette")}">
                 <span data-i18n="color.reduce">${tAttr("color.reduce")}</span>
@@ -204,6 +226,80 @@ export function renderRightSidebarHtml() {
                 <button type="button" class="menu-action" data-action="exportCurrentPalette" data-action-arg="hex"><span class="menu-action-label" data-i18n="color.palette_hex">${tAttr("color.palette_hex")}</span></button>
                 <button type="button" class="menu-action" data-action="exportCurrentPalette" data-action-arg="gpl"><span class="menu-action-label" data-i18n="color.palette_gpl">${tAttr("color.palette_gpl")}</span></button>
               </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="moduleHueShift" class="dock-module" style="display: none">
+        <div id="hueShiftModuleHeader" class="panel-header-row panel-drag-handle" data-i18n-title="title.drag_hue_shift" title="${tAttr("title.drag_hue_shift")}">
+          <label style="margin: 0; pointer-events: none; display: inline-flex; align-items: center; gap: 5px">
+            <i data-lucide="bar-chart-2" class="ui-icon-sm"></i>
+            <span data-i18n="panel.hue_shift">${tAttr("panel.hue_shift")}</span>
+          </label>
+          <button type="button" id="btnFloatHueShift" class="tool-btn" style="padding: 3px 6px; font-size: 11px" data-i18n-title="title.float_hue_shift" title="${tAttr("title.float_hue_shift")}">
+            <i data-lucide="move" class="ui-icon-sm"></i>
+          </button>
+        </div>
+        <div class="panel-section-card hue-shift-card">
+          <div class="hue-shift-top-bar">
+            <div class="hue-shift-top-actions">
+              <button type="button" id="btnHueShiftLock" class="tool-btn hue-shift-lock-btn" data-i18n-title="hueshift.lock" title="${tAttr("hueshift.lock")}">
+                <i data-lucide="unlock" class="ui-icon-sm"></i>
+              </button>
+              <button type="button" id="btnHueShiftReset" class="tool-btn hue-shift-icon-btn" data-i18n-title="hueshift.reset" title="${tAttr("hueshift.reset")}">
+                <i data-lucide="rotate-ccw" class="ui-icon-sm"></i>
+              </button>
+            </div>
+            <button type="button" id="btnHueShiftAddRamp" class="btn-primary hue-shift-add-btn" data-i18n-title="hueshift.add_ramp" title="${tAttr("hueshift.add_ramp")}">
+              <i data-lucide="plus" class="ui-icon-sm"></i><span data-i18n="hueshift.add_ramp_short">${tAttr("hueshift.add_ramp_short")}</span>
+            </button>
+          </div>
+          <div id="hueShiftRamp" class="hue-shift-ramp" role="group" aria-label="Hue Shift"></div>
+          <div class="hue-shift-group">
+            <div class="hue-shift-group-title" data-i18n="hueshift.dark">${tAttr("hueshift.dark")}</div>
+            <div class="hue-shift-row">
+              <label for="hsDarkHue" data-i18n="hueshift.hue">${tAttr("hueshift.hue")}</label>
+              <input type="number" id="hsDarkHue" class="hue-shift-input" min="0" max="180" step="1" value="10" />
+              <button type="button" class="tool-btn hue-shift-dir-btn" data-hs-invert="dark.hue" data-i18n-title="hueshift.invert_dir" title="${tAttr("hueshift.invert_dir")}">⇄</button>
+            </div>
+            <div class="hue-shift-row">
+              <label for="hsDarkSat" data-i18n="hueshift.sat">${tAttr("hueshift.sat")}</label>
+              <input type="number" id="hsDarkSat" class="hue-shift-input" min="0" max="100" step="1" value="10" />
+              <button type="button" class="tool-btn hue-shift-dir-btn" data-hs-invert="dark.sat" data-i18n-title="hueshift.invert_dir" title="${tAttr("hueshift.invert_dir")}">⇄</button>
+            </div>
+            <div class="hue-shift-row">
+              <label for="hsDarkLight" data-i18n="hueshift.lightness">${tAttr("hueshift.lightness")}</label>
+              <input type="number" id="hsDarkLight" class="hue-shift-input" min="0" max="100" step="1" value="15" />
+              <button type="button" class="tool-btn hue-shift-dir-btn" data-hs-invert="dark.light" data-i18n-title="hueshift.invert_dir" title="${tAttr("hueshift.invert_dir")}">⇄</button>
+            </div>
+            <div class="hue-shift-row">
+              <label for="hsDarkMult" data-i18n="hueshift.multiplier">${tAttr("hueshift.multiplier")}</label>
+              <input type="number" id="hsDarkMult" class="hue-shift-input" min="0.5" max="5" step="0.5" value="1" />
+              <span class="hue-shift-dir-spacer"></span>
+            </div>
+          </div>
+          <div class="hue-shift-group">
+            <div class="hue-shift-group-title" data-i18n="hueshift.light">${tAttr("hueshift.light")}</div>
+            <div class="hue-shift-row">
+              <label for="hsLightHue" data-i18n="hueshift.hue">${tAttr("hueshift.hue")}</label>
+              <input type="number" id="hsLightHue" class="hue-shift-input" min="0" max="180" step="1" value="10" />
+              <button type="button" class="tool-btn hue-shift-dir-btn" data-hs-invert="light.hue" data-i18n-title="hueshift.invert_dir" title="${tAttr("hueshift.invert_dir")}">⇄</button>
+            </div>
+            <div class="hue-shift-row">
+              <label for="hsLightSat" data-i18n="hueshift.sat">${tAttr("hueshift.sat")}</label>
+              <input type="number" id="hsLightSat" class="hue-shift-input" min="0" max="100" step="1" value="10" />
+              <button type="button" class="tool-btn hue-shift-dir-btn" data-hs-invert="light.sat" data-i18n-title="hueshift.invert_dir" title="${tAttr("hueshift.invert_dir")}">⇄</button>
+            </div>
+            <div class="hue-shift-row">
+              <label for="hsLightLight" data-i18n="hueshift.lightness">${tAttr("hueshift.lightness")}</label>
+              <input type="number" id="hsLightLight" class="hue-shift-input" min="0" max="100" step="1" value="15" />
+              <button type="button" class="tool-btn hue-shift-dir-btn" data-hs-invert="light.light" data-i18n-title="hueshift.invert_dir" title="${tAttr("hueshift.invert_dir")}">⇄</button>
+            </div>
+            <div class="hue-shift-row">
+              <label for="hsLightMult" data-i18n="hueshift.multiplier">${tAttr("hueshift.multiplier")}</label>
+              <input type="number" id="hsLightMult" class="hue-shift-input" min="0.5" max="5" step="0.5" value="2" />
+              <span class="hue-shift-dir-spacer"></span>
             </div>
           </div>
         </div>

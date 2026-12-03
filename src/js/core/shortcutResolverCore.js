@@ -127,6 +127,9 @@ export function resolveShortcutAction(ctx) {
   if (rawKey === "Escape" && ctx.isLineBending) {
     return { action: "cancelLineBend", preventDefault: true, stopPropagation: true };
   }
+  if ((rawKey === "Backspace" || rawKey === "Delete") && ctx.isLineBending) {
+    return { action: "deleteVectorCurveNode", preventDefault: true, stopPropagation: true };
+  }
   if (rawKey === "Enter" && ctx.hasPendingPolygon) {
     return { action: "commitPolygon", preventDefault: true, stopPropagation: true };
   }

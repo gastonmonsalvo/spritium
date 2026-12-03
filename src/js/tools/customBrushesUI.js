@@ -197,6 +197,9 @@ function buildBrushShapeSvg(shape = "square") {
   if (shape === "line") {
     return '<svg width="14" height="14" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><rect x="1" y="4.7" width="10" height="2.6" rx="0.6"/></svg>';
   }
+  if (shape === "lineV") {
+    return '<svg width="14" height="14" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><rect x="4.7" y="1" width="2.6" height="10" rx="0.6"/></svg>';
+  }
   return '<svg width="14" height="14" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><rect x="1" y="1" width="10" height="10" rx="1"/></svg>';
 }
 
@@ -229,8 +232,9 @@ function buildPatternIconSvg(patternId, brushShape = "square") {
 }
 
 let lastDiagPattern = "diag";
+let lastLineShape = "line";
 
-const SOLID_SHAPE_CYCLE = ["square", "circle", "line"];
+const SOLID_SHAPE_CYCLE = ["square", "circle", "line", "lineV"];
 
 /**
  * Renderiza la grilla de patrones integrados y pinceles personalizados.
@@ -241,6 +245,7 @@ export function renderCustomBrushesUI() {
   const activePat = state.activeCustomBrushId ? null : state.activeBrushPattern || "solid";
   const activeShape = state.brushShape || "square";
   if (activePat === "diag" || activePat === "diag2") lastDiagPattern = activePat;
+  if (activeShape === "line" || activeShape === "lineV") lastLineShape = activeShape;
 
   if (patContainer) {
     if (patContainer.dataset.built !== "1") {
@@ -297,21 +302,35 @@ export function renderCustomBrushesUI() {
     shapeRow.style.display = isSolid || isDiag ? "flex" : "none";
     shapeRow.innerHTML = "";
     if (isSolid) {
+      const effectiveLineShape = activeShape === "lineV" ? "lineV" : activeShape === "line" ? "line" : lastLineShape;
       for (const sh of [
         { id: "square", labelKey: "brush.shape_square" },
         { id: "circle", labelKey: "brush.shape_circle" },
-        { id: "line", labelKey: "brush.shape_line" },
+        { id: "line", labelKey: effectiveLineShape === "lineV" ? "brush.shape_line_v" : "brush.shape_line" },
       ]) {
+        const isLineBtn = sh.id === "line";
+        const isBtnActive = isLineBtn
+          ? activeShape === "line" || activeShape === "lineV"
+          : activeShape === sh.id;
+        const iconShape = isLineBtn ? effectiveLineShape : sh.id;
         const b = document.createElement("button");
         b.type = "button";
-        b.className = `tool-btn${activeShape === sh.id ? " active" : ""}`;
+        b.dataset.brushShape = isLineBtn ? effectiveLineShape : sh.id;
+        b.className = `tool-btn${isBtnActive ? " active" : ""}`;
         b.style.cssText = "flex: 1; padding: 4px 6px; display: inline-flex; align-items: center; justify-content: center;";
         const lbl = i18n.t(sh.labelKey);
         b.title = lbl;
         b.setAttribute("aria-label", lbl);
-        b.innerHTML = buildBrushShapeSvg(sh.id);
+        b.innerHTML = buildBrushShapeSvg(iconShape);
         b.addEventListener("click", () => {
-          state.brushShape = sh.id;
+          if (isLineBtn) {
+            const cur = state.brushShape || "square";
+            const next = cur === "line" ? "lineV" : cur === "lineV" ? "line" : lastLineShape;
+            lastLineShape = next;
+            state.brushShape = next;
+          } else {
+            state.brushShape = sh.id;
+          }
           renderCustomBrushesUI();
           if (state.showPixelCursor) renderAll();
         });

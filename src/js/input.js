@@ -256,7 +256,10 @@ function handleCanvasMouseDown(e, canvas, ptr) {
   ptr.activeStrategy = ptr.usedTilemapStrategy ? getTilemapToolStrategy(state.currentTool) : (TOOL_STRATEGIES[state.currentTool] || TOOL_STRATEGIES.pencil);
   const ptDown = applyCustomGridConstraints(x, y, ptr, "down");
   state.cursorPos = { x: ptDown.x, y: ptDown.y };
-  ptr.activeStrategy.onDown({ x: ptDown.x, y: ptDown.y, button: e.button, event: e });
+  const { rawX, rawY } = getFloatGridCoordinates(e, canvas);
+  const { w: gw } = getGridDims();
+  const screenCellPx = Math.max(0.25, (canvas.clientWidth || gw) / Math.max(1, gw));
+  ptr.activeStrategy.onDown({ x: ptDown.x, y: ptDown.y, rawX, rawY, screenCellPx, button: e.button, event: e });
 }
 
 function handleCanvasMouseMove(e, canvas, ptr) {
@@ -314,11 +317,22 @@ function handleCanvasMouseMove(e, canvas, ptr) {
     return;
   }
   if (state.currentTool === "line" && TOOL_STRATEGIES.line?.isBending?.()) {
-    TOOL_STRATEGIES.line.onMove({ x, y, button: 0, event: e });
+    const { rawX, rawY } = getFloatGridCoordinates(e, canvas);
+    const { w: gw } = getGridDims();
+    const screenCellPx = Math.max(0.25, (canvas.clientWidth || gw) / Math.max(1, gw));
+    if (ptr.isMouseDown && ptr.mouseButton !== 1) {
+      TOOL_STRATEGIES.line.onMove({ x, y, rawX, rawY, screenCellPx, button: ptr.mouseButton, event: e });
+    } else {
+      const hoverCur = TOOL_STRATEGIES.line.onHover?.({ rawX, rawY, screenCellPx });
+      if (hoverCur && canvas.style.cursor !== hoverCur) canvas.style.cursor = hoverCur;
+    }
     return;
   }
   if (ptr.isMouseDown && ptr.mouseButton !== 1 && ptr.activeStrategy) {
-    ptr.activeStrategy.onMove({ x, y, button: ptr.mouseButton, event: e });
+    const { rawX, rawY } = getFloatGridCoordinates(e, canvas);
+    const { w: gw } = getGridDims();
+    const screenCellPx = Math.max(0.25, (canvas.clientWidth || gw) / Math.max(1, gw));
+    ptr.activeStrategy.onMove({ x, y, rawX, rawY, screenCellPx, button: ptr.mouseButton, event: e });
   }
 }
 

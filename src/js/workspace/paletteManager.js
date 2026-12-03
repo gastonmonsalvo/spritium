@@ -2,7 +2,7 @@
  * paletteManager.js: Fachada pública de gestión de paletas y registro de colores libres en el lienzo.
  */
 
-import { state } from "../core/state.js";
+import { state, notify } from "../core/state.js";
 import { setStatus, openCustomRgbaPopover } from "../ui/index.js";
 import {
   FREE_BRUSH_IDX,
@@ -90,10 +90,12 @@ export function prepareFreeColor(hex, slot = "primary") {
   const { normalized, reused } = prepareFreeColorCore(state.paletteMap, state, hex, slot);
   if (reused) {
     highlightCurrentSwatch();
+    notify("palette:colorChanged");
     setStatus({ key: "log.color_active", params: { hex: normalized } });
     return;
   }
   renderActiveColorsIndicator();
+  notify("palette:colorChanged");
   setStatus({ key: "log.free_ready", params: { hex: normalized } });
 }
 

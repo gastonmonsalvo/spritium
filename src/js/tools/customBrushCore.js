@@ -11,22 +11,26 @@ export const BUILTIN_BRUSH_PATTERNS = [
   { id: "dots", labelKey: "brush.pat_dots", titleKey: "brush.pat_dots_title" },
 ];
 
-export const VALID_BRUSH_SHAPES = Object.freeze(["square", "circle", "line"]);
+export const VALID_BRUSH_SHAPES = Object.freeze(["square", "circle", "line", "lineV"]);
 
 const BRUSH_SHAPE_OFFSETS_CACHE = new Map();
 const SINGLE_PIXEL_OFFSET = Object.freeze([Object.freeze([0, 0])]);
 
 /**
- * Calcula los offsets `[dx, dy]` de la punta del pincel estándar según tamaño y forma (`square`, `circle`, `line`).
+ * Calcula los offsets `[dx, dy]` de la punta del pincel estándar según tamaño y forma (`square`, `circle`, `line`, `lineV`).
  * El resultado se memoiza e inmuta para evitar reasignaciones en el loop caliente de dibujo y filtros.
  * @param {number} brushSize
- * @param {"square" | "circle" | "line" | string} [brushShape="square"]
+ * @param {"square" | "circle" | "line" | "lineV" | string} [brushShape="square"]
  * @returns {ReadonlyArray<readonly [number, number]>}
  */
 export function getBrushShapeOffsets(brushSize, brushShape = "square") {
   const size = Math.max(1, Math.min(256, Math.round(Number(brushSize) || 1)));
   if (size <= 1) return SINGLE_PIXEL_OFFSET;
-  const shape = brushShape === "line" ? "line" : brushShape === "circle" ? "circle" : "square";
+  const shape =
+    brushShape === "lineV" ? "lineV"
+    : brushShape === "line" ? "line"
+    : brushShape === "circle" ? "circle"
+    : "square";
   const cacheKey = `${size}:${shape}`;
   const cached = BRUSH_SHAPE_OFFSETS_CACHE.get(cacheKey);
   if (cached) return cached;
@@ -38,6 +42,8 @@ export function getBrushShapeOffsets(brushSize, brushShape = "square") {
 
   if (shape === "line") {
     for (let dx = start; dx <= end; dx++) out.push(Object.freeze([dx, 0]));
+  } else if (shape === "lineV") {
+    for (let dy = start; dy <= end; dy++) out.push(Object.freeze([0, dy]));
   } else if (shape === "circle" && size >= 3) {
     const c = (start + end) / 2;
     const r = size / 2 - 0.22;

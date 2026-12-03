@@ -16,6 +16,7 @@ import * as ly from "../workspace/layers.js";
 import * as fr from "../workspace/frames.js";
 import * as pm from "../workspace/paletteManager.js";
 import * as pio from "../workspace/paletteIO.js";
+import { toggleHueShiftPanel } from "../workspace/hueShiftUI.js";
 import * as sa from "../workspace/spriteActions.js";
 import * as em from "../workspace/exportModal.js";
 import * as fb from "../workspace/folderBrowser.js";
@@ -130,6 +131,7 @@ function buildWorkspaceActions() {
     closeTagModal: tx.closeTagModal,
     confirmCreateFrameTag: tx.confirmCreateFrameTag,
     toggleTilesetPanel: tm.toggleTilesetPanel,
+    toggleHueShiftPanel,
     openNewTilemapModal: tm.openNewTilemapModal,
     openConvertLayerToTilemapModal: (layerIndex) =>
       tm.openConvertLayerToTilemapModal(typeof layerIndex === "number" ? layerIndex : undefined),
@@ -181,6 +183,17 @@ export function registerAppActions() {
     },
     undoPolygonVertexAction: () => TOOL_STRATEGIES.polygon?.undoLastVertex?.(),
     cancelPolygonAction: () => TOOL_STRATEGIES.polygon?.cancelPolygon?.(),
+    toggleVectorCurveNodeMode: () => TOOL_STRATEGIES.line?.toggleSelectedCurveNodeMode?.(),
+    deleteVectorCurveNode: () => TOOL_STRATEGIES.line?.deleteSelectedCurveNode?.(),
+    toggleVectorCurveClosed: () => TOOL_STRATEGIES.line?.toggleCurveClosed?.(),
+    commitVectorCurveAction: () => {
+      if (TOOL_STRATEGIES.line?.commitBend?.()) {
+        if (state.layers?.[state.activeLayerIndex]?.type === "tilemap") tm.reconcileActiveTilemapLayer();
+        tx.syncLinkedCelsForActiveLayer();
+        pm.syncCanvasColorsToPalette();
+      }
+    },
+    cancelVectorCurveAction: () => TOOL_STRATEGIES.line?.cancelBend?.(),
     selectActiveFilterTool: ui.selectActiveFilterTool,
     setNoiseBrushMode: ui.setNoiseBrushMode,
     setLineMode: ui.setLineMode,

@@ -179,6 +179,7 @@ export const TOP_MENU_ITEMS = [
         labelKey: "menu.view.panels_sub",
         submenu: [
           { id: "menuTilesetPanel", icon: "layout-grid", labelKey: "menu.view.tileset", action: "toggleTilesetPanel", shortcut: "P" },
+          { id: "menuHueShiftPanel", icon: "bar-chart-2", labelKey: "menu.view.hue_shift", action: "toggleHueShiftPanel" },
           { id: "menuLeftPanel", active: true, icon: "panel-left", labelKey: "menu.view.panel_left", action: "toggleLeftPanel" },
           { id: "menuRightPanel", active: true, icon: "panel-right", labelKey: "menu.view.panel_right", action: "toggleRightPanel" },
           { id: "menuBottomPanel", active: true, icon: "panel-bottom", labelKey: "menu.view.panel_bottom", action: "toggleBottomPanel" },

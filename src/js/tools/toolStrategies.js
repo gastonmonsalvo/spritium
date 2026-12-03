@@ -69,6 +69,7 @@ import {
   magicSelectStrategy,
 } from "./selectionStrategies.js";
 import { createPolygonStrategy, createContourStrategy } from "./polygonStrategies.js";
+import { createVectorCurveStrategy } from "./vectorCurveStrategy.js";
 
 const strokeStrategy = (() => {
   let ppSession = null;
@@ -505,10 +506,10 @@ function snapLineEndpoint(x0, y0, x1, y1, snap45) {
 }
 
 const lineStrategy = (() => {
-  let phase = "idle"; // "idle" | "straight" | "pickEnd" | "bend"
+  const vectorCurve = createVectorCurveStrategy();
+  let phase = "idle"; // "idle" | "straight"
   let start = null;
   let end = null;
-  let controlPoints = [];
   let session = null;
   let strokeColor = 1;
   let lastMoveKey = "";
@@ -517,14 +518,11 @@ const lineStrategy = (() => {
     phase = "idle";
     start = null;
     end = null;
-    controlPoints = [];
     if (session) resetTileSnapshotSession(session);
     session = null;
     lastMoveKey = "";
     state.patternAnchor = null;
   };
-
-  const getMaxPoints = () => Math.max(1, Math.min(3, Number(state.curveControlPoints) || 1));
 
   const backupPointsHull = (pts) => {
     const { w, h } = getGridDims();
@@ -546,100 +544,40 @@ const lineStrategy = (() => {
     backupSymmetryBox(session, state.grid, minX, minY, maxX, maxY, pad, getSymmetryTransforms(w, h), tileX, tileY);
   };
 
-  const renderCurve = (hoverPt = null) => {
-    if (!session || !start || !end) return;
-    restoreSessionDirty(session, state.grid, markActiveLayerDirtyRect);
-    const pts = hoverPt ? [...controlPoints, hoverPt] : controlPoints;
-    const hullPts =
-      pts.length === 1
-        ? [
-            start,
-            end,
-            {
-              x: 2 * pts[0].x - 0.5 * (start.x + end.x),
-              y: 2 * pts[0].y - 0.5 * (start.y + end.y),
-            },
-          ]
-        : [start, end, ...pts];
-    backupPointsHull(hullPts);
-    drawBezierCurve(
-      start.x,
-      start.y,
-      pts,
-      end.x,
-      end.y,
-      strokeColor,
-      state.brushSize,
-      state.lineStyle || "solid",
-    );
-    renderAll();
-  };
-
   return {
     isBending() {
-      return phase === "pickEnd" || phase === "bend";
+      return vectorCurve.isActive();
     },
     commitBend() {
-      if (phase !== "pickEnd" && phase !== "bend") return false;
-      if (phase === "bend" && controlPoints.length > 0) {
-        renderCurve(null);
-      }
-      commitLayerHistoryDelta();
-      reset();
-      renderAll();
-      setStatus({ key: "log.curve_applied" }, false, "pixel");
-      return true;
+      return vectorCurve.commit();
     },
     cancelBend() {
-      if ((phase !== "pickEnd" && phase !== "bend") || !session) return false;
-      restoreSessionDirty(session, state.grid, markActiveLayerDirtyRect);
-      if (state.undoStack.length > 0) state.undoStack.pop();
-      reset();
-      renderAll();
-      setStatus({ key: "log.curve_cancelled" });
-      return true;
+      return vectorCurve.cancel();
     },
-    onDown({ x, y, button, event }) {
-      if (phase === "pickEnd") {
-        if (button === 2) {
-          this.cancelBend();
-          return;
-        }
-        if (button !== 0 || !session || !start) return;
-        const pt = snapLineEndpoint(start.x, start.y, x, y, Boolean(event?.shiftKey));
-        if (pt.x === start.x && pt.y === start.y) return;
-        end = pt;
-        controlPoints = [];
-        phase = "bend";
-        lastMoveKey = "";
-        renderCurve({ x, y });
-        setStatus({ key: "log.curve_bend_start", params: { max: getMaxPoints() } });
+    undoCurveStep() {
+      return vectorCurve.undoStep();
+    },
+    deleteSelectedCurveNode() {
+      return vectorCurve.deleteSelectedNode();
+    },
+    toggleSelectedCurveNodeMode() {
+      return vectorCurve.toggleSelectedNodeMode();
+    },
+    toggleCurveClosed() {
+      return vectorCurve.toggleClosed();
+    },
+    onHover(payload) {
+      if (state.lineMode === "curve" || vectorCurve.isActive()) {
+        return vectorCurve.onHover(payload);
+      }
+      return null;
+    },
+    onDown(payload) {
+      if (state.lineMode === "curve" || vectorCurve.isActive()) {
+        vectorCurve.onDown(payload);
         return;
       }
-
-      if (phase === "bend") {
-        if (button === 2) {
-          this.cancelBend();
-          return;
-        }
-        if (button !== 0 || !session || !start || !end) return;
-        controlPoints.push({ x, y });
-        const maxPts = getMaxPoints();
-        if (controlPoints.length >= maxPts) {
-          renderCurve(null);
-          commitLayerHistoryDelta();
-          reset();
-          setStatus({ key: "log.curve_applied" }, false, "pixel");
-          return;
-        }
-        lastMoveKey = "";
-        renderCurve({ x, y });
-        setStatus(
-          { key: "log.curve_bend_next", params: { idx: controlPoints.length + 1, max: maxPts } },
-        );
-        return;
-      }
-
+      const { x, y, button } = payload;
       if (button !== 0 && button !== 2) return;
       pushLayerState();
       strokeColor = resolveStrokeColor(button);
@@ -648,33 +586,25 @@ const lineStrategy = (() => {
       state.patternAnchor = { x: x + bStart, y: y + bStart };
       start = { x, y };
       end = { x, y };
-      controlPoints = [];
       const { w, h } = getGridDims();
       session = createTileSnapshotSession(w, h);
       lastMoveKey = "";
-      phase = state.lineMode === "curve" ? "pickEnd" : "straight";
+      phase = "straight";
       backupPointsHull([start]);
       drawStyledLine(x, y, x, y, strokeColor, state.brushSize, state.lineStyle || "solid");
       renderAll();
-      if (phase === "pickEnd") {
-        setStatus({ key: "log.curve_pick_end" });
-      }
     },
-    onMove({ x, y, event }) {
-      if (!session || !start) return;
-      if (phase === "bend" && end) {
-        const key = `B,${x},${y}`;
-        if (key === lastMoveKey) return;
-        lastMoveKey = key;
-        renderCurve({ x, y });
+    onMove(payload) {
+      if (vectorCurve.isActive()) {
+        vectorCurve.onMove(payload);
         return;
       }
-
-      if (phase !== "straight" && phase !== "pickEnd") return;
+      const { x, y, event } = payload;
+      if (!session || !start || phase !== "straight") return;
       const pt = snapLineEndpoint(start.x, start.y, x, y, Boolean(event?.shiftKey));
       end = pt;
-      const sx = phase === "straight" && event?.altKey ? 2 * start.x - pt.x : start.x;
-      const sy = phase === "straight" && event?.altKey ? 2 * start.y - pt.y : start.y;
+      const sx = event?.altKey ? 2 * start.x - pt.x : start.x;
+      const sy = event?.altKey ? 2 * start.y - pt.y : start.y;
       const key = `S,${sx},${sy},${pt.x},${pt.y}`;
       if (key === lastMoveKey) return;
       lastMoveKey = key;
@@ -691,20 +621,11 @@ const lineStrategy = (() => {
       );
       renderAll();
     },
-    onUp({ x, y, event }) {
-      if (phase === "pickEnd" && start) {
-        const pt = snapLineEndpoint(start.x, start.y, x, y, Boolean(event?.shiftKey));
-        // Si arrastró desde A hasta B (>= 2px), pasa directo a curvar; si fue clic en A, espera el 2° clic en B
-        if (Math.hypot(pt.x - start.x, pt.y - start.y) >= 2) {
-          end = pt;
-          controlPoints = [];
-          phase = "bend";
-          lastMoveKey = "";
-          setStatus({ key: "log.curve_bend_start", params: { max: getMaxPoints() } });
-        }
+    onUp(payload) {
+      if (vectorCurve.isActive()) {
+        vectorCurve.onUp(payload);
         return;
       }
-      if (phase === "bend") return;
       if (session) commitLayerHistoryDelta();
       reset();
     },

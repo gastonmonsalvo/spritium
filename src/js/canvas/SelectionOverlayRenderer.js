@@ -332,3 +332,80 @@ export function drawPolygonPreview(ctx, cellSize, preview) {
 
   ctx.restore();
 }
+
+/**
+ * Dibuja los nodos de anclaje (cuadrados), manejadores Bézier in/out (círculos) y brazos
+ * tangentes de la Curva Vectorial activa sobre el overlay.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} cellSize
+ * @param {number} zoom
+ * @param {{ nodes?: Array<{x:number,y:number,inX:number,inY:number,outX:number,outY:number,mode:string}>, closed?: boolean, selectedIndex?: number, hoverTarget?: any } | null} preview
+ */
+export function drawVectorCurveOverlay(ctx, cellSize, zoom, preview) {
+  const nodes = preview?.nodes;
+  if (!nodes || nodes.length === 0) return;
+  const invZ = 1 / Math.max(0.25, Number(zoom) || 1);
+  const sel = Number.isInteger(preview.selectedIndex) ? preview.selectedIndex : -1;
+  const hover = preview.hoverTarget || null;
+
+  ctx.save();
+  ctx.setLineDash([]);
+
+  // 1. Brazos tangentes y círculos de handles in/out
+  const handleR = Math.max(3, 4 * invZ);
+  ctx.lineWidth = Math.max(1, 1.25 * invZ);
+  for (let i = 0; i < nodes.length; i++) {
+    const nd = nodes[i];
+    const ax = (nd.x + 0.5) * cellSize;
+    const ay = (nd.y + 0.5) * cellSize;
+    const isSel = i === sel;
+    for (const which of /** @type {const} */ (["in", "out"])) {
+      const hxGrid = which === "out" ? nd.outX : nd.inX;
+      const hyGrid = which === "out" ? nd.outY : nd.inY;
+      if (Math.hypot(hxGrid - nd.x, hyGrid - nd.y) < 0.05) continue;
+      const hx = (hxGrid + 0.5) * cellSize;
+      const hy = (hyGrid + 0.5) * cellSize;
+      const isHoverHandle = hover?.kind === "handle" && hover.nodeIndex === i && hover.handleType === which;
+
+      ctx.strokeStyle = isSel || isHoverHandle ? "rgba(56, 189, 248, 0.95)" : "rgba(56, 189, 248, 0.5)";
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(hx, hy);
+      ctx.stroke();
+
+      ctx.fillStyle = isHoverHandle ? "#fbbf24" : "#f59e0b";
+      ctx.strokeStyle = "#09090b";
+      ctx.beginPath();
+      ctx.arc(hx, hy, isHoverHandle ? handleR * 1.2 : handleR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  // 2. Anclas fijas (cuadrados) y anillo verde de cierre en nodo 0
+  const anchorSz = Math.max(5.5, 7 * invZ);
+  for (let i = 0; i < nodes.length; i++) {
+    const nd = nodes[i];
+    const ax = (nd.x + 0.5) * cellSize;
+    const ay = (nd.y + 0.5) * cellSize;
+    const isSel = i === sel;
+    const isHoverAnchor = hover?.kind === "anchor" && hover.nodeIndex === i;
+
+    if (i === 0 && nodes.length >= 3 && !preview.closed && isHoverAnchor) {
+      ctx.strokeStyle = "#22c55e";
+      ctx.lineWidth = Math.max(1.5, 2 * invZ);
+      ctx.beginPath();
+      ctx.arc(ax, ay, Math.max(6, anchorSz * 1.15), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = isSel ? "#38bdf8" : i === 0 ? "#22c55e" : "#ffffff";
+    ctx.strokeStyle = "#09090b";
+    ctx.lineWidth = Math.max(1, 1.25 * invZ);
+    const sz = isHoverAnchor ? anchorSz * 1.2 : anchorSz;
+    ctx.fillRect(ax - sz / 2, ay - sz / 2, sz, sz);
+    ctx.strokeRect(ax - sz / 2, ay - sz / 2, sz, sz);
+  }
+
+  ctx.restore();
+}

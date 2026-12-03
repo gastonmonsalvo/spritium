@@ -927,3 +927,41 @@ body.theme-win98 .menu-action[data-action="alignAction"][data-action-arg="bottom
 body.theme-win98 .menu-action[data-action="startFreeTransform"] .menu-action-label::before {
   background-image: url("../assets/win98/free-transform.svg");
 }
+
+
+/* Selector visual de paletas adaptado a Win98 */
+body.theme-win98 .palette-picker-trigger,
+body.theme-win98 .palette-picker-menu,
+body.theme-win98 .palette-card,
+body.theme-win98 .palette-swatch-mini,
+body.theme-win98 .palette-trigger-swatch {
+  border-radius: 0;
+}
+
+body.theme-win98 .palette-picker-menu {
+  background: #c0c0c0;
+  box-shadow: var(--win98-raised);
+  border: none;
+}
+
+body.theme-win98 .palette-card.active {
+  background: #000080;
+  color: #ffffff;
+  border-color: #000080;
+}
+
+body.theme-win98 .palette-card.active .palette-card-count {
+  color: #e0e0e0;
+}
+
+
+/* Panel Hue Shift adaptado a Win98 */
+body.theme-win98 .hue-shift-swatch,
+body.theme-win98 .hue-shift-input {
+  border-radius: 0;
+}
+
+body.theme-win98 .hue-shift-swatch.is-base {
+  border: 2px solid #000080;
+  box-shadow: none;
+}

@@ -23,6 +23,7 @@ export const DOCK_MODULES = [
   { id: "moduleTransforms", headerId: "transformsModuleHeader", btnId: "btnFloatTransforms", defaultSide: "left" },
   { id: "moduleZoom", headerId: "zoomModuleHeader", btnId: "btnFloatZoom", defaultSide: "left" },
   { id: "moduleColors", headerId: "colorsModuleHeader", btnId: "btnFloatColors", defaultSide: "right" },
+  { id: "moduleHueShift", headerId: "hueShiftModuleHeader", btnId: "btnFloatHueShift", defaultSide: "right" },
   { id: "moduleLayers", headerId: "layersModuleHeader", btnId: "btnFloatLayers", defaultSide: "right" },
   { id: "modulePreview", headerId: "previewModuleHeader", btnId: "btnFloatPreview", defaultSide: "right", defaultFloat: true },
   { id: "moduleFrames", headerId: "framesModuleHeader", btnId: "btnFloatFrames", defaultSide: "bottom" },

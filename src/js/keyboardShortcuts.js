@@ -70,7 +70,11 @@ export function getActiveFocusZone() {
 /** Ejecuta deshacer sobre el historial de estados y actualiza el mensaje de estado. */
 export function performUndo() {
   if (state.freeTransform) { cancelFreeTransform(); return; }
-  if (TOOL_STRATEGIES.line?.isBending?.()) { TOOL_STRATEGIES.line.cancelBend(); return; }
+  if (TOOL_STRATEGIES.line?.isBending?.()) {
+    if (TOOL_STRATEGIES.line.undoCurveStep) TOOL_STRATEGIES.line.undoCurveStep();
+    else TOOL_STRATEGIES.line.cancelBend();
+    return;
+  }
   if (TOOL_STRATEGIES.polygon?.hasPendingSession?.()) { TOOL_STRATEGIES.polygon.cancelPolygon(); return; }
   if (undo()) {
     syncCanvasColorsToPalette();
@@ -131,8 +135,14 @@ function dispatchShortcutAction(resolved, e) {
       break;
     case "openHelpModal": document.getElementById("helpModal")?.classList.add("open"); break;
     case "closeModal": document.getElementById(resolved.arg)?.classList.remove("open"); break;
-    case "commitLineBend": TOOL_STRATEGIES.line.commitBend(); break;
+    case "commitLineBend":
+      if (TOOL_STRATEGIES.line.commitBend()) {
+        if (state.layers?.[state.activeLayerIndex]?.type === "tilemap") reconcileActiveTilemapLayer();
+        syncCanvasColorsToPalette();
+      }
+      break;
     case "cancelLineBend": TOOL_STRATEGIES.line.cancelBend(); break;
+    case "deleteVectorCurveNode": TOOL_STRATEGIES.line.deleteSelectedCurveNode?.(); break;
     case "commitPolygon":
       if (TOOL_STRATEGIES.polygon.commitPolygon()) {
         if (state.layers?.[state.activeLayerIndex]?.type === "tilemap") reconcileActiveTilemapLayer();

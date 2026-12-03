@@ -2,7 +2,7 @@
  * paletteSwatchesUI.js: Renderizado de swatches activos/personalizados, menú contextual y chips de color 1°/2°.
  */
 
-import { state, pushState, clonePaletteMap, subscribe } from "../core/state.js";
+import { state, pushState, clonePaletteMap, subscribe, notify } from "../core/state.js";
 import { renderAll } from "../canvas/canvas.js";
 import { syncTilemapLayerToGrid } from "../state/TilemapModel.js";
 import { setStatus, refreshIcons, saveUserPreferences } from "../ui/index.js";
@@ -613,4 +613,5 @@ export function highlightCurrentSwatch() {
   buildPaletteUI();
   renderCustomPaletteUI();
   renderActiveColorsIndicator();
+  notify("palette:colorChanged");
 }

@@ -123,6 +123,7 @@ export function setBrushSize(size, announce = true) {
     setStatus({ key: "log.brush_size", params: { size: clamped } });
   }
   notify("polygon:refreshPreview");
+  notify("curve:refreshPreview");
   if (state.showPixelCursor) renderAll();
 }
 
@@ -143,11 +144,16 @@ function syncBrushSizeBoundsIfNeeded() {
 /** Cambia el modo de la herramienta de línea (straight o curve).
  * @param {string} mode */
 export function setLineMode(mode) {
-  state.lineMode = normalizeLineMode(mode);
+  const prev = state.lineMode || "straight";
+  const next = normalizeLineMode(mode);
+  if (prev === "curve" && next !== "curve") {
+    notify("curve:commit");
+  }
+  state.lineMode = next;
   updateToolOptionsUI(state.currentTool);
   setStatus(
     state.lineMode === "curve"
-      ? { key: "log.line_curve", params: { pts: state.curveControlPoints || 1 } }
+      ? { key: "log.line_curve_vector" }
       : { key: "log.line_straight" },
   );
 }
@@ -181,6 +187,7 @@ export function setLineStyle(style) {
   };
   setStatus({ key: "log.line_style", params: { style: i18n.t(`log.line_style_${state.lineStyle}`) } });
   notify("polygon:refreshPreview");
+  notify("curve:refreshPreview");
   if (state.showPixelCursor) renderAll();
 }
 
@@ -256,12 +263,8 @@ export function updateToolOptionsUI(toolName = state.currentTool) {
       document.getElementById("lineStyleDotted")?.classList.toggle("active", style === "dotted");
       document.getElementById("lineStyleDashed")?.classList.toggle("active", style === "dashed");
       document.getElementById("lineStyleDashdot")?.classList.toggle("active", style === "dashdot");
-      const curvePtsRow = document.getElementById("optCurvePoints");
-      if (curvePtsRow) curvePtsRow.style.display = toolName === "line" && mode === "curve" ? "flex" : "none";
-      const pts = Math.max(1, Math.min(3, Number(state.curveControlPoints) || 1));
-      document.getElementById("curvePts1")?.classList.toggle("active", pts === 1);
-      document.getElementById("curvePts2")?.classList.toggle("active", pts === 2);
-      document.getElementById("curvePts3")?.classList.toggle("active", pts === 3);
+      const curveActionsRow = document.getElementById("optVectorCurveActions");
+      if (curveActionsRow) curveActionsRow.style.display = toolName === "line" && mode === "curve" ? "flex" : "none";
       if (toolName === "line") {
         const lineBtn = document.getElementById("toolLine");
         if (lineBtn) {
@@ -291,7 +294,8 @@ export function updateToolOptionsUI(toolName = state.currentTool) {
     if (chkFill) chkFill.checked = Boolean(state.fillShapes);
   }
   if (optFillPolygons) {
-    optFillPolygons.style.display = !inTilemapPlaceMode && isPoly ? "flex" : "none";
+    const isVectorCurve = toolName === "line" && (state.lineMode || "straight") === "curve";
+    optFillPolygons.style.display = !inTilemapPlaceMode && (isPoly || isVectorCurve) ? "flex" : "none";
     const chkFillPoly = document.getElementById("chkFillPolygons");
     if (chkFillPoly) chkFillPoly.checked = state.fillPolygons !== false;
   }
@@ -517,6 +521,9 @@ export function restorePreviousToolAfterEyedropper() {
 export function setTool(toolName) {
   if (state.currentTool === "polygon" && toolName !== "polygon") {
     notify("tool:cancelPending");
+  }
+  if (state.currentTool === "line" && toolName !== "line") {
+    notify("curve:commit");
   }
   if (toolName === "eyedropper" && state.currentTool && state.currentTool !== "eyedropper") {
     previousToolBeforeEyedropper = state.currentTool;

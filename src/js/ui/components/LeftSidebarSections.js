@@ -72,9 +72,16 @@ function renderLineAndShapeOptions() {
         <button type="button" id="lineModeCurve" class="tool-btn" data-action="setLineMode" data-action-arg="curve" style="flex: 1; font-size: 10.5px; padding: 4px" data-i18n-title="title.line_curve" title="${tAttr("title.line_curve")}"><i data-lucide="spline" class="ui-icon-sm"></i><span data-i18n="opt.curve">${tAttr("opt.curve")}</span></button>
       </div>
       <div id="optLineStyleRow" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px">${lineStylesHtml}</div>
-      <div id="optCurvePoints" style="display: none; align-items: center; justify-content: space-between; gap: 4px">
-        <span style="font-size: 10px; color: var(--text-secondary)" data-i18n="opt.curve_points">${tAttr("opt.curve_points")}</span>
-        <div style="display: flex; gap: 3px">${curvePtsHtml}</div>
+      <div id="optVectorCurveActions" style="display: none; flex-direction: column; gap: 5px">
+        <div style="display: flex; gap: 4px">
+          <button type="button" class="tool-btn" data-action="toggleVectorCurveNodeMode" style="flex: 1.25; font-size: 11px; padding: 5px 6px; white-space: nowrap" data-i18n-title="title.curve_toggle_mode" title="${tAttr("title.curve_toggle_mode")}" data-i18n="opt.curve_toggle_mode">${tAttr("opt.curve_toggle_mode")}</button>
+          <button type="button" class="tool-btn" data-action="deleteVectorCurveNode" style="flex: 1; font-size: 11px; padding: 5px 6px; white-space: nowrap" data-i18n-title="title.curve_del_node" title="${tAttr("title.curve_del_node")}" data-i18n="opt.curve_del_node">${tAttr("opt.curve_del_node")}</button>
+        </div>
+        <button type="button" class="tool-btn" data-action="toggleVectorCurveClosed" style="width: 100%; font-size: 11px; padding: 5px 8px" data-i18n-title="title.curve_close" title="${tAttr("title.curve_close")}" data-i18n="opt.curve_close">${tAttr("opt.curve_close")}</button>
+        <div style="display: flex; gap: 4px">
+          <button type="button" class="btn-primary" data-action="commitVectorCurveAction" style="flex: 1.2; font-size: 11px; padding: 5px 8px" data-i18n-title="title.curve_apply" title="${tAttr("title.curve_apply")}" data-i18n="opt.apply">${tAttr("opt.apply")}</button>
+          <button type="button" class="tool-btn" data-action="cancelVectorCurveAction" style="flex: 1; font-size: 11px; padding: 5px 8px" data-i18n-title="title.curve_cancel" title="${tAttr("title.curve_cancel")}" data-i18n="opt.cancel">${tAttr("opt.cancel")}</button>
+        </div>
       </div>
     </div>
     <div id="optShapeSelector" style="display: none; gap: 4px">${shapeBtnsHtml}</div>

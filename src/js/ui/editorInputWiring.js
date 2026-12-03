@@ -10,6 +10,8 @@ import {
   populateThemeSelect,
   applyTheme,
 } from "../workspace/paletteManager.js";
+import { initPalettePickerUI } from "../workspace/palettePickerUI.js";
+import { initHueShiftPanel } from "../workspace/hueShiftUI.js";
 import { importPaletteFile, createNewCustomPalette } from "../workspace/paletteIO.js";
 import { openImportModal, populateLauncherThemes } from "../workspace/launcher.js";
 
@@ -63,6 +65,8 @@ export function setupUploadControls() {
 
 /** Conecta el selector de paleta/tema del panel derecho. */
 export function setupThemeSelector() {
+  initPalettePickerUI();
+  initHueShiftPanel();
   const sel = document.getElementById("themeSelect");
   if (!sel) return;
   sel.addEventListener("change", (e) => {
