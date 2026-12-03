@@ -6,7 +6,7 @@ import { state, subscribe } from "../core/state.js";
 import { renderAll } from "../canvas/canvas.js";
 import { setStatus } from "../ui/status.js";
 import { i18n } from "../i18n/I18nService.js";
-import { SOLID_SHAPE_ONLY_TOOLS } from "./toolStateCore.js";
+import { BRUSH_SIZE_TOOLS, SOLID_SHAPE_ONLY_TOOLS } from "./toolStateCore.js";
 import {
   BUILTIN_BRUSH_PATTERNS,
   loadUserBrushes,
@@ -296,9 +296,10 @@ export function renderCustomBrushesUI() {
   }
 
   if (shapeRow) {
+    const supportsShapeTip = BRUSH_SIZE_TOOLS.has(state.currentTool) && state.currentTool !== "spray";
     const isSolidOnlyTool = SOLID_SHAPE_ONLY_TOOLS.has(state.currentTool);
-    const isSolid = isSolidOnlyTool || activePat === "solid";
-    const isDiag = !isSolidOnlyTool && (activePat === "diag" || activePat === "diag2");
+    const isSolid = supportsShapeTip && (isSolidOnlyTool || activePat === "solid");
+    const isDiag = supportsShapeTip && !isSolidOnlyTool && (activePat === "diag" || activePat === "diag2");
     shapeRow.style.display = isSolid || isDiag ? "flex" : "none";
     shapeRow.innerHTML = "";
     if (isSolid) {

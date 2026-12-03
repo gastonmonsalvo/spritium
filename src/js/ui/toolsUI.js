@@ -317,6 +317,10 @@ export function updateToolOptionsUI(toolName = state.currentTool) {
     optCustomBrushes.style.display =
       !inTilemapPlaceMode && (toolName === "pencil" || toolName === "line" || isShape || isPoly) ? "flex" : "none";
   }
+  const shapeRow = document.getElementById("brushSolidShapeRow");
+  if (shapeRow && (!showBrushSize || toolName === "spray")) {
+    shapeRow.style.display = "none";
+  }
   if (optMagic) {
     optMagic.style.display = toolName === "magicSelect" ? "flex" : "none";
     const tolInput = document.getElementById("magicToleranceInput");
