@@ -8,6 +8,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ---
 
+## [0.9.0-beta.8] - 2026-12-04
+
+### Added
+- **Editable Multi-Node Bézier Vector Curve (`vectorCurveCore.js`, `toolStrategies.js`):** interactive cubic Bézier curve tool with draggable anchor/control handles, `Enter` confirmation, and clean `Ctrl+Z` undo.
+- **Dockable Hue Shift Panel (`hueShiftCore.js`, `RightSidebarView.js`):** floating/dockable Hue Shift module with bidirectionally synced `DARK`/`LIGHT` range sliders and numeric inputs, lock toggle, and reset.
+- **Visual Palette Picker & Perceptual OKLCH Sort/Resize (`palettePickerCore.js`, `paletteSortCore.js`):** searchable visual preset dropdown portaled to `body` (centered on mobile), perceptual OKLCH palette sorting (neutral hue = `0`), and palette resizing.
+- **Solid Brush Tips (`square`, `circle`, `line`, `lineV`), Anchored Patterns & `Ctrl+Wheel` Size:** added vertical line tip (`lineV`), phase-anchored dithering patterns with live footprints, `Ctrl+Wheel` brush sizing, and automatic hiding of the brush-tip selector on non-brush tools.
+- **Pixel-Art Aspect Resolution Presets & Integer Scaling Diagnostics (`resolutionPresetsCore.js`):** custom resolution presets with dimension swap, integer-scaling diagnostics, and exact export scales.
+- **Floating/Resizable Preferences & Ruler Symmetry Handles:** Preferences modal is now floating, resizable, and viewport-clamped with a dedicated Symmetry tab; symmetry axes can be dragged directly from the rulers.
+
+### Performance
+- **Incremental Sandwich Layer Compositor (`layerCompositorCore.js`, `dirtyRectCore.js`, `canvas.js`):** caches below-active and above-active layer stacks by signature and composites only merged dirty sub-rects, eliminating lag when painting on lower layers beneath `multiply`, `overlay`, or `screen` blend layers, plus `64ms` `renderPreview()` throttling during active strokes.
+- **Incremental 2× Mipmap Downscale Pyramid (`downscaleMipmapCore.js`, `canvas.js`, `canvas.css`):** fixes Nyquist downscale aliasing and disappearing quadrants on `1×1` dithering patterns at `< 100%` zoom (`75%`, `50%`) via incremental 2× mipmaps and `.canvas-downscale`, while preserving strict `image-rendering: pixelated` at `>= 100%` and `#paintCanvas`/`#overlayCanvas` sync (`B1`).
+- **Unified `O(perimeter)` Engine for `256px` / `oct45` / Dithering / Shapes / Custom Brushes (`brushPathEngineCore.js`, `customBrushStampCore.js`, `shapes.js`, `tools.js`):** 9-direction frontier deltas, generational `Uint32Array` deduplication, contiguous circle/ellipse octant buckets, OKLab LUT shading, fast-paths for non-tiled/unselected canvases, `O(1)` `CanvasPattern`/`Path2D` hover previews, `boundsHint` history delta compaction, and `rAF` pointer coalescing.
+
+### Changed & Fixed
+- **Unified `768px` Mobile Breakpoint & Touch Decoupling (`viewport.js`):** separated touch-mode detection from viewport width so non-touch notebooks (`900×700`, `769×700`) keep desktop sidebars while mobile viewports (`375×667`) stay overflow-free; updated Win98 Easter Egg trigger to 8 clicks.
+- **Tool, Canvas & Core Fixes:** preserved rectangular dimensions in `quantizeGrid`, clamped negative `tileCount` in `tilemapExportCore`, fixed open-polygon `Ctrl+Z` cancellation, contour solid-only mode with adaptive brush max, `1024×1024` resize preview clipping, zoom/overlay sync edge cases, and `Alt`-line symmetry/axis clamp guards.
+
+---
+
 ## [0.9.0-beta.7] - 2026-11-29
 
 ### Added
