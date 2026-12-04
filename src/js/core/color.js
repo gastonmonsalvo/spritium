@@ -190,11 +190,12 @@ export function quantizeGrid(
   const ditherFn = DITHER_STRATEGIES[mode];
   const useDither = mode !== "none";
 
-  const size = sourceGrid.length;
-  const newGrid = Array.from({ length: size }, (_, y) => {
-    const row = new Array(size);
-    const srcRow = sourceGrid[y];
-    for (let x = 0; x < size; x++) {
+  const h = sourceGrid.length;
+  const newGrid = Array.from({ length: h }, (_, y) => {
+    const srcRow = sourceGrid[y] || [];
+    const w = srcRow.length;
+    const row = new Array(w);
+    for (let x = 0; x < w; x++) {
       const oldIdx = srcRow[x];
       if (oldIdx === 0) {
         row[x] = 0;

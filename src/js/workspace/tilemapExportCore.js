@@ -12,8 +12,10 @@ import { unpackTileEntry } from "../state/TilemapModel.js";
  * @returns {{ cols: number, rows: number }}
  */
 export function computeTilesetExportGrid(tileCount) {
-  const cols = tileCount <= 8 ? tileCount : Math.ceil(Math.sqrt(tileCount));
-  const rows = Math.ceil(tileCount / Math.max(1, cols));
+  const safeCount = Math.max(0, Math.floor(Number(tileCount) || 0));
+  if (safeCount === 0) return { cols: 0, rows: 0 };
+  const cols = safeCount <= 8 ? safeCount : Math.ceil(Math.sqrt(safeCount));
+  const rows = Math.ceil(safeCount / cols);
   return { cols, rows };
 }
 
