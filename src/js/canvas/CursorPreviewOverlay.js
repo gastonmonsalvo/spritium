@@ -27,6 +27,38 @@ const MAX_CUSTOM_FOOTPRINT_CACHE = 32;
 const footprintGeomCache = new WeakMap();
 const footprintPathCache = new WeakMap();
 const colorSpriteCache = new WeakMap();
+const patternTileCache = new Map();
+const MAX_PATTERN_TILE_CACHE = 32;
+
+function getHoverPatternTile(ctx, activePat, brushSize, cellSize, strokeColor, fillColor) {
+  if (typeof document === "undefined" || typeof document.createElement !== "function") return null;
+  const period = activePat === "diag" || activePat === "diag2" ? 3 : 2;
+  const tileCell = Math.max(1, Math.round(cellSize));
+  const tilePx = period * tileCell;
+  const key = `${activePat}:${activePat === "diag" ? brushSize : 0}:${tileCell}:${fillColor}:${strokeColor}`;
+  const cached = patternTileCache.get(key);
+  if (cached) return cached;
+
+  const tile = document.createElement("canvas");
+  tile.width = tilePx;
+  tile.height = tilePx;
+  const tCtx = tile.getContext?.("2d");
+  if (!tCtx) return null;
+  tCtx.fillStyle = fillColor;
+  for (let py = 0; py < period; py++) {
+    for (let px = 0; px < period; px++) {
+      if (matchesBrushPattern(px, py, activePat, 0, 0, brushSize)) {
+        tCtx.fillRect(px * tileCell, py * tileCell, tileCell, tileCell);
+      }
+    }
+  }
+  const pat = typeof ctx.createPattern === "function" ? ctx.createPattern(tile, "repeat") : null;
+  if (!pat) return null;
+  const entry = { pat, tileCell };
+  if (patternTileCache.size >= MAX_PATTERN_TILE_CACHE) patternTileCache.clear();
+  patternTileCache.set(key, entry);
+  return entry;
+}
 
 function getCustomBrushFootprintOffsets(brush, brushSize) {
   const pixels = brush?.pixels || [];
@@ -268,6 +300,55 @@ function strokeCellsFootprint(ctx, cx, cy, offsets, cellSize, strokeColor, fillC
       ctx.imageSmoothingEnabled = false;
       ctx.drawImage(sprite, x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0));
       ctx.imageSmoothingEnabled = prevSmooth;
+
+      const edgeCount = hEdges.length + vEdges.length;
+      if (edgeCount > 4000) {
+        ctx.strokeStyle = outerShadow;
+        ctx.lineWidth = lineW + Math.max(0.5, 0.75 / scale);
+        ctx.strokeRect(x0 + 0.5, y0 + 0.5, Math.max(1, x1 - x0 - 1), Math.max(1, y1 - y0 - 1));
+        ctx.strokeStyle = strokeColor;
+        ctx.lineWidth = lineW;
+        ctx.strokeRect(x0 + 0.5, y0 + 0.5, Math.max(1, x1 - x0 - 1), Math.max(1, y1 - y0 - 1));
+        return;
+      }
+      if (typeof Path2D !== "undefined" && Number.isInteger(cellSize)) {
+        let cached = footprintPathCache.get(offsets);
+        if (!cached || cached.cellSize !== cellSize) {
+          const fillPath = new Path2D();
+          for (let i = 0; i < rowRuns.length; i += 3) {
+            const ry0 = Math.floor(rowRuns[i] * cellSize);
+            const ry1 = Math.floor((rowRuns[i] + 1) * cellSize);
+            const rx0 = Math.floor(rowRuns[i + 1] * cellSize);
+            const rx1 = Math.floor(rowRuns[i + 2] * cellSize);
+            fillPath.rect(rx0, ry0, rx1 - rx0, ry1 - ry0);
+          }
+          const edgePath = new Path2D();
+          for (let i = 0; i < hEdges.length; i += 4) {
+            const py = Math.floor(hEdges[i] * cellSize) + (hEdges[i + 3] ? -0.5 : 0.5);
+            edgePath.moveTo(Math.floor(hEdges[i + 1] * cellSize), py);
+            edgePath.lineTo(Math.floor(hEdges[i + 2] * cellSize), py);
+          }
+          for (let i = 0; i < vEdges.length; i += 4) {
+            const px = Math.floor(vEdges[i] * cellSize) + (vEdges[i + 3] ? -0.5 : 0.5);
+            edgePath.moveTo(px, Math.floor(vEdges[i + 1] * cellSize));
+            edgePath.lineTo(px, Math.floor(vEdges[i + 2] * cellSize));
+          }
+          cached = { cellSize, fillPath, edgePath };
+          footprintPathCache.set(offsets, cached);
+        }
+        const tx = Math.floor(cx * cellSize);
+        const ty = Math.floor(cy * cellSize);
+        ctx.save();
+        ctx.translate(tx, ty);
+        ctx.strokeStyle = outerShadow;
+        ctx.lineWidth = lineW + Math.max(0.5, 0.75 / scale);
+        ctx.stroke(cached.edgePath);
+        ctx.strokeStyle = strokeColor;
+        ctx.lineWidth = lineW;
+        ctx.stroke(cached.edgePath);
+        ctx.restore();
+        return;
+      }
     } else {
       const rgbaMemo = new Map();
       for (let i = 0; i < offsets.length; i++) {
@@ -717,12 +798,33 @@ export function drawPixelCursorOverlay(ctx, cellSize, zoom) {
     } else if (hasPattern) {
       const rx = Math.floor((px + brushStart) * cellSize), ry = Math.floor((py + brushStart) * cellSize);
       const rw = Math.floor((px + brushStart + brushSize) * cellSize) - rx, rh = Math.floor((py + brushStart + brushSize) * cellSize) - ry;
-      ctx.strokeStyle = hexToRgba(baseHex, opacity * 0.28);
-      ctx.lineWidth = Math.max(0.5, lineW * 0.85);
-      ctx.strokeRect(rx + 0.5, ry + 0.5, Math.max(1, rw - 1), Math.max(1, rh - 1));
-      const patOffsets = getPatternOffsetsAt(px, py);
-      if (patOffsets.length) {
-        strokeCellsFootprint(ctx, px, py, patOffsets, cellSize, strokeColor, fillColor, outerShadow, lineW);
+      const anchorX = state.patternAnchor ? state.patternAnchor.x : px + brushStart;
+      const anchorY = state.patternAnchor ? state.patternAnchor.y : py + brushStart;
+      const patTile = getHoverPatternTile(ctx, activePat, brushSize, cellSize, strokeColor, fillColor);
+      if (patTile) {
+        const offX = Math.floor(anchorX * patTile.tileCell);
+        const offY = Math.floor(anchorY * patTile.tileCell);
+        ctx.save();
+        ctx.translate(offX, offY);
+        ctx.fillStyle = patTile.pat;
+        ctx.fillRect(rx - offX, ry - offY, rw, rh);
+        ctx.restore();
+        ctx.strokeStyle = outerShadow;
+        ctx.lineWidth = lineW + shadowPad;
+        ctx.strokeRect(rx + 0.5, ry + 0.5, Math.max(1, rw - 1), Math.max(1, rh - 1));
+        ctx.strokeStyle = strokeColor;
+        ctx.lineWidth = lineW;
+        ctx.strokeRect(rx + 0.5, ry + 0.5, Math.max(1, rw - 1), Math.max(1, rh - 1));
+      } else {
+        ctx.strokeStyle = hexToRgba(baseHex, opacity * 0.28);
+        ctx.lineWidth = Math.max(0.5, lineW * 0.85);
+        ctx.strokeRect(rx + 0.5, ry + 0.5, Math.max(1, rw - 1), Math.max(1, rh - 1));
+        if (brushSize <= 32) {
+          const patOffsets = getPatternOffsetsAt(px, py);
+          if (patOffsets.length) {
+            strokeCellsFootprint(ctx, px, py, patOffsets, cellSize, strokeColor, fillColor, outerShadow, lineW);
+          }
+        }
       }
     } else {
       const rx = Math.floor((px + brushStart) * cellSize), ry = Math.floor((py + brushStart) * cellSize);

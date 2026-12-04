@@ -105,7 +105,7 @@ function captureLayerSnapshot(layerIndex = state.activeLayerIndex) {
 
 let nextHistoryActionId = 1;
 
-function compactLayerSnapshotToDelta(snap) {
+function compactLayerSnapshotToDelta(snap, boundsHint = null) {
   if (!snap || snap.kind !== "layer" || !snap.packedGrid || snap.isTilemap) return;
   const { w, h, packedGrid, layerIndex } = snap;
   if (w * h <= 4096) return;
@@ -113,14 +113,20 @@ function compactLayerSnapshotToDelta(snap) {
   const grid = targetLayer?.grid;
   if (!grid) return;
 
+  const scanX0 = boundsHint && Number.isFinite(boundsHint.minX) ? Math.max(0, Math.floor(boundsHint.minX)) : 0;
+  const scanY0 = boundsHint && Number.isFinite(boundsHint.minY) ? Math.max(0, Math.floor(boundsHint.minY)) : 0;
+  const scanX1 = boundsHint && Number.isFinite(boundsHint.maxX) ? Math.min(w - 1, Math.ceil(boundsHint.maxX)) : w - 1;
+  const scanY1 = boundsHint && Number.isFinite(boundsHint.maxY) ? Math.min(h - 1, Math.ceil(boundsHint.maxY)) : h - 1;
+  if (scanX1 < scanX0 || scanY1 < scanY0) return;
+
   let minX = w;
   let minY = h;
   let maxX = -1;
   let maxY = -1;
-  for (let y = 0; y < h; y++) {
+  for (let y = scanY0; y <= scanY1; y++) {
     const row = grid[y];
     const offset = y * w;
-    for (let x = 0; x < w; x++) {
+    for (let x = scanX0; x <= scanX1; x++) {
       const prevVal = packedGrid[offset + x];
       const nextVal = row ? (row[x] || 0) : 0;
       if (prevVal !== nextVal) {
@@ -158,11 +164,12 @@ function compactLayerSnapshotToDelta(snap) {
 
 /**
  * Compacta la última entrada incremental del historial a un `PixelDelta` disperso tras finalizar un trazo.
+ * @param {{ minX: number, minY: number, maxX: number, maxY: number } | null} [boundsHint=null]
  */
-export function commitLayerHistoryDelta() {
+export function commitLayerHistoryDelta(boundsHint = null) {
   const len = state.undoStack?.length || 0;
   if (len === 0) return;
-  compactLayerSnapshotToDelta(state.undoStack[len - 1]);
+  compactLayerSnapshotToDelta(state.undoStack[len - 1], boundsHint);
 }
 
 function applySnapshot(snap, oppositeStack) {

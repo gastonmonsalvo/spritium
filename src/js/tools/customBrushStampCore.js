@@ -511,6 +511,10 @@ export function stampCompiledBrushPathCore({
   const dyArr = compiled.dy;
   const colArr = compiled.colorIndices;
   const count = compiled.count;
+  const bMinDx = compiled.minDx;
+  const bMaxDx = compiled.maxDx;
+  const bMinDy = compiled.minDy;
+  const bMaxDy = compiled.maxDy;
   const tLen = transforms.length;
 
   const tMinX = new Int32Array(tLen);
@@ -522,45 +526,101 @@ export function stampCompiledBrushPathCore({
   tMaxX.fill(-1);
   tMaxY.fill(-1);
 
+  const fastNoTileNoSel = !tileX && !tileY && !hasSel;
+
   for (let pIdx = pointCount - 1; pIdx >= 0; pIdx--) {
     const cx = pointsX[pIdx];
     const cy = pointsY[pIdx];
 
     for (let t = tLen - 1; t >= 0; t--) {
       const { swap, sx, sy, ox, oy } = transforms[t];
+      // Early-reject por bounding box del sello proyectado
+      if (!tileX && !tileY) {
+        const ax0 = swap ? ox + sx * (cy + bMinDy) : ox + sx * (cx + bMinDx);
+        const ax1 = swap ? ox + sx * (cy + bMaxDy) : ox + sx * (cx + bMaxDx);
+        const ay0 = swap ? oy + sy * (cx + bMinDx) : oy + sy * (cy + bMinDy);
+        const ay1 = swap ? oy + sy * (cx + bMaxDx) : oy + sy * (cy + bMaxDy);
+        const rMinX = ax0 <= ax1 ? ax0 : ax1;
+        const rMaxX = ax0 <= ax1 ? ax1 : ax0;
+        const rMinY = ay0 <= ay1 ? ay0 : ay1;
+        const rMaxY = ay0 <= ay1 ? ay1 : ay0;
+        if (rMaxX < 0 || rMinX >= gw || rMaxY < 0 || rMinY >= gh) continue;
+        if (hasSel && (rMaxX < selX || rMinX >= selX2 || rMaxY < selY || rMinY >= selY2)) continue;
+      }
+
       let minX = tMinX[t];
       let minY = tMinY[t];
       let maxX = tMaxX[t];
       let maxY = tMaxY[t];
 
-      for (let i = count - 1; i >= 0; i--) {
-        const bx = cx + dxArr[i];
-        const by = cy + dyArr[i];
-        let px = swap ? ox + sx * by : ox + sx * bx;
-        let py = swap ? oy + sy * bx : oy + sy * by;
-
-        if (tileX) px = ((px % gw) + gw) % gw;
-        else if (px < 0 || px >= gw) continue;
-
-        if (tileY) py = ((py % gh) + gh) % gh;
-        else if (py < 0 || py >= gh) continue;
-
-        const cellIdx = py * gw + px;
-        if (visited[cellIdx] === gen) continue;
-
-        if (hasSel) {
-          if (px < selX || px >= selX2 || py < selY || py >= selY2) continue;
-          if (selMask && selMask[(py - selY) * selW + (px - selX)] !== 1) continue;
+      if (fastNoTileNoSel) {
+        const baseX = swap ? ox + sx * cy : ox + sx * cx;
+        const baseY = swap ? oy + sy * cx : oy + sy * cy;
+        if (!swap) {
+          for (let i = count - 1; i >= 0; i--) {
+            const px = baseX + sx * dxArr[i];
+            if (px < 0 || px >= gw) continue;
+            const py = baseY + sy * dyArr[i];
+            if (py < 0 || py >= gh) continue;
+            const cellIdx = py * gw + px;
+            if (visited[cellIdx] === gen) continue;
+            visited[cellIdx] = gen;
+            const row = grid[py];
+            if (!row || row[px] === undefined) continue;
+            row[px] = colArr[i];
+            if (px < minX) minX = px;
+            if (px > maxX) maxX = px;
+            if (py < minY) minY = py;
+            if (py > maxY) maxY = py;
+          }
+        } else {
+          for (let i = count - 1; i >= 0; i--) {
+            const px = baseX + sx * dyArr[i];
+            if (px < 0 || px >= gw) continue;
+            const py = baseY + sy * dxArr[i];
+            if (py < 0 || py >= gh) continue;
+            const cellIdx = py * gw + px;
+            if (visited[cellIdx] === gen) continue;
+            visited[cellIdx] = gen;
+            const row = grid[py];
+            if (!row || row[px] === undefined) continue;
+            row[px] = colArr[i];
+            if (px < minX) minX = px;
+            if (px > maxX) maxX = px;
+            if (py < minY) minY = py;
+            if (py > maxY) maxY = py;
+          }
         }
+      } else {
+        for (let i = count - 1; i >= 0; i--) {
+          const bx = cx + dxArr[i];
+          const by = cy + dyArr[i];
+          let px = swap ? ox + sx * by : ox + sx * bx;
+          let py = swap ? oy + sy * bx : oy + sy * by;
 
-        visited[cellIdx] = gen;
-        const row = grid[py];
-        if (!row || row[px] === undefined) continue;
-        row[px] = colArr[i];
-        if (px < minX) minX = px;
-        if (px > maxX) maxX = px;
-        if (py < minY) minY = py;
-        if (py > maxY) maxY = py;
+          if (tileX) px = ((px % gw) + gw) % gw;
+          else if (px < 0 || px >= gw) continue;
+
+          if (tileY) py = ((py % gh) + gh) % gh;
+          else if (py < 0 || py >= gh) continue;
+
+          const cellIdx = py * gw + px;
+          if (visited[cellIdx] === gen) continue;
+
+          if (hasSel) {
+            if (px < selX || px >= selX2 || py < selY || py >= selY2) continue;
+            if (selMask && selMask[(py - selY) * selW + (px - selX)] !== 1) continue;
+          }
+
+          visited[cellIdx] = gen;
+          const row = grid[py];
+          if (!row || row[px] === undefined) continue;
+          row[px] = colArr[i];
+          if (px < minX) minX = px;
+          if (px > maxX) maxX = px;
+          if (py < minY) minY = py;
+          if (py > maxY) maxY = py;
+        }
       }
 
       tMinX[t] = minX;

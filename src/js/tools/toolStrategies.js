@@ -75,6 +75,25 @@ import { createVectorCurveStrategy } from "./vectorCurveStrategy.js";
 const strokeStrategy = (() => {
   let ppSession = null;
   let lastPt = null;
+  let pathBufCap = 512;
+  let pathBufX = new Int32Array(pathBufCap);
+  let pathBufY = new Int32Array(pathBufCap);
+  let pathBufLen = 0;
+
+  const pushStrokePt = (px, py) => {
+    if (pathBufLen >= pathBufCap) {
+      pathBufCap *= 2;
+      const nx = new Int32Array(pathBufCap);
+      const ny = new Int32Array(pathBufCap);
+      nx.set(pathBufX);
+      ny.set(pathBufY);
+      pathBufX = nx;
+      pathBufY = ny;
+    }
+    pathBufX[pathBufLen] = px;
+    pathBufY[pathBufLen] = py;
+    pathBufLen += 1;
+  };
 
   const paintPpPointSym = (px, py, colorIdx, gw, gh) => {
     const tiled = state.tiledMode || "none";
@@ -188,19 +207,9 @@ const strokeStrategy = (() => {
       }
       if (lastPt && (lastPt.x !== x || lastPt.y !== y)) {
         const col = resolveStrokeColor(button);
-        if (isActiveCustomBrushDrawing()) {
-          const xs = [];
-          const ys = [];
-          traceBresenhamPoints(lastPt.x, lastPt.y, x, y, (px, py) => {
-            xs.push(px);
-            ys.push(py);
-          });
-          plotBrushPathWithMirror(xs, ys, xs.length, col, state.brushSize);
-        } else {
-          traceBresenhamPoints(lastPt.x, lastPt.y, x, y, (px, py) => {
-            plotBrushWithMirror(px, py, col, state.brushSize);
-          });
-        }
+        pathBufLen = 0;
+        traceBresenhamPoints(lastPt.x, lastPt.y, x, y, pushStrokePt);
+        plotBrushPathWithMirror(pathBufX, pathBufY, pathBufLen, col, state.brushSize);
         lastPt = { x, y };
         state.isDirtySinceImport = true;
         renderAll();

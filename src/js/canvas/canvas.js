@@ -10,6 +10,15 @@ import {
   consumeDirtyRect,
   consumeDirtyRects,
 } from "./dirtyRectCore.js";
+import {
+  computeLayerStackSignature,
+  canUseAboveStackCache,
+  scaleDirtyRectsToCanvas,
+} from "./layerCompositorCore.js";
+import {
+  resolveDownscalePresentation,
+  projectDirtyRectsToMipLevel,
+} from "./downscaleMipmapCore.js";
 import { renderRulers } from "./rulers.js";
 import { renderGridCoordsOverlay } from "./gridCoordsOverlay.js";
 import { renderDistanceMeasureOverlay } from "./distanceMeasureOverlay.js";
@@ -135,10 +144,62 @@ let layerBufferU32 = null;
 let composedLayersCanvas = null;
 let composedLayersCtx = null;
 let composedMeta = null;
+let belowActiveCanvas = null;
+let belowActiveCtx = null;
+let aboveActiveCanvas = null;
+let aboveActiveCtx = null;
+let lastStackSig = "";
+let belowStackSig = "";
+let aboveStackSig = "";
+let canUseAboveCached = false;
+const mipCanvases = [null, null, null, null];
+const mipCtxs = [null, null, null, null];
+const mipValid = [false, false, false, false];
 let cachedCanvasRect = null;
 let cachedCanvasRectEl = null;
 let cachedCanvasRectAt = 0;
 const CANVAS_RECT_TTL_MS = 120;
+
+let isPointerDrawing = false;
+let lastPreviewRenderAt = 0;
+let previewDirtyDuringStroke = false;
+let lastPreviewAspectKey = "";
+const PREVIEW_THROTTLE_MS = 64;
+
+let strokeBoundsActive = false;
+let strokeMinX = Infinity;
+let strokeMinY = Infinity;
+let strokeMaxX = -Infinity;
+let strokeMaxY = -Infinity;
+
+/** Reinicia el acumulador de bounding box del trazo actual para compactación O(área) de `PixelDelta`. */
+export function resetStrokeHistoryBounds() {
+  strokeBoundsActive = false;
+  strokeMinX = Infinity;
+  strokeMinY = Infinity;
+  strokeMaxX = -Infinity;
+  strokeMaxY = -Infinity;
+}
+
+/** Consume y devuelve el bounding box acumulado del trazo actual (`{ minX, minY, maxX, maxY }` o `null`). */
+export function consumeStrokeHistoryBounds() {
+  if (!strokeBoundsActive || strokeMaxX < strokeMinX || strokeMaxY < strokeMinY) {
+    resetStrokeHistoryBounds();
+    return null;
+  }
+  const out = { minX: strokeMinX, minY: strokeMinY, maxX: strokeMaxX, maxY: strokeMaxY };
+  resetStrokeHistoryBounds();
+  return out;
+}
+
+/** Activa/desactiva el modo trazo continuo para throttlear `renderPreview()` durante el drag. */
+export function setPointerDrawingActive(active) {
+  isPointerDrawing = Boolean(active);
+  if (!isPointerDrawing && previewDirtyDuringStroke) {
+    previewDirtyDuringStroke = false;
+    renderPreview();
+  }
+}
 
 const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([0x01020304]).buffer)[0] === 0x04;
 
@@ -227,6 +288,11 @@ export function markActiveLayerDirtyPixel(x, y) {
   syncDirtyTrackerGridTarget();
   hasExplicitDirtyReport = true;
   markDirtyPixel(activeLayerDirtyTracker, x, y);
+  strokeBoundsActive = true;
+  if (x < strokeMinX) strokeMinX = x;
+  if (x > strokeMaxX) strokeMaxX = x;
+  if (y < strokeMinY) strokeMinY = y;
+  if (y > strokeMaxY) strokeMaxY = y;
 }
 
 /**
@@ -240,6 +306,15 @@ export function markActiveLayerDirtyRect(x0, y0, x1, y1) {
   syncDirtyTrackerGridTarget();
   hasExplicitDirtyReport = true;
   markDirtyRect(activeLayerDirtyTracker, x0, y0, x1, y1);
+  const lx = x0 <= x1 ? x0 : x1;
+  const rx = x0 <= x1 ? x1 : x0;
+  const ty = y0 <= y1 ? y0 : y1;
+  const by = y0 <= y1 ? y1 : y0;
+  strokeBoundsActive = true;
+  if (lx < strokeMinX) strokeMinX = lx;
+  if (rx > strokeMaxX) strokeMaxX = rx;
+  if (ty < strokeMinY) strokeMinY = ty;
+  if (by > strokeMaxY) strokeMaxY = by;
 }
 
 /**
@@ -249,6 +324,7 @@ export function markActiveLayerDirtyFull() {
   syncDirtyTrackerGridTarget();
   hasExplicitDirtyReport = true;
   markDirtyFull(activeLayerDirtyTracker);
+  resetStrokeHistoryBounds();
 }
 
 /**
@@ -258,6 +334,11 @@ export function invalidateAllLayerCaches() {
   layerRenderCache = new WeakMap();
   hasExplicitDirtyReport = false;
   dirtyTargetGridRef = null;
+  lastStackSig = "";
+  belowStackSig = "";
+  aboveStackSig = "";
+  mipValid[0] = mipValid[1] = mipValid[2] = mipValid[3] = false;
+  resetStrokeHistoryBounds();
   markDirtyFull(activeLayerDirtyTracker);
 }
 
@@ -460,6 +541,118 @@ function syncCheckerboardToGrid(screenPixelSize) {
  */
 // --- RENDER PRINCIPAL (COMPOSICIÓN, TILED MODE Y OVERLAYS) ---
 /** Redibuja el lienzo completo: capas visibles, onion skin, grilla adaptativa, ejes, selección y reglas. */
+function ensureOffscreenCanvas(existingCanvas, w, h) {
+  let c = existingCanvas;
+  if (!c) c = document.createElement("canvas");
+  if (c.width !== w || c.height !== h) {
+    c.width = w;
+    c.height = h;
+  }
+  return c;
+}
+
+function updateMipLevelFromSource(srcCanvas, level, baseW, baseH, dirtyRects) {
+  const step = 1 << level;
+  const mipW = Math.max(1, Math.floor(baseW / step));
+  const mipH = Math.max(1, Math.floor(baseH / step));
+  let c = mipCanvases[level];
+  let mCtx = mipCtxs[level];
+  const sizeChanged = !c || c.width !== mipW || c.height !== mipH;
+  if (!c) {
+    c = document.createElement("canvas");
+    mCtx = c.getContext("2d");
+    mipCanvases[level] = c;
+    mipCtxs[level] = mCtx;
+  }
+  if (sizeChanged) {
+    c.width = mipW;
+    c.height = mipH;
+    mipValid[level] = false;
+  }
+
+  mCtx.save();
+  mCtx.imageSmoothingEnabled = true;
+  mCtx.imageSmoothingQuality = "high";
+
+  if (!mipValid[level] || !Array.isArray(dirtyRects) || dirtyRects.length === 0) {
+    mCtx.clearRect(0, 0, mipW, mipH);
+    mCtx.drawImage(srcCanvas, 0, 0, srcCanvas.width, srcCanvas.height, 0, 0, mipW, mipH);
+    mipValid[level] = true;
+  } else {
+    const stepRects = projectDirtyRectsToMipLevel(dirtyRects, 1, srcCanvas.width, srcCanvas.height);
+    for (let i = 0; i < stepRects.length; i++) {
+      const r = stepRects[i];
+      mCtx.clearRect(r.dx, r.dy, r.dw, r.dh);
+      mCtx.drawImage(srcCanvas, r.sx, r.sy, r.sw, r.sh, r.dx, r.dy, r.dw, r.dh);
+    }
+  }
+  mCtx.restore();
+  return c;
+}
+
+function presentComposedToMainCanvas(targetCtx, cellSize, totalW, totalH, zoom, dirtyCanvasRects) {
+  const pres = resolveDownscalePresentation(cellSize, zoom);
+  if (targetCtx.canvas?.classList) {
+    targetCtx.canvas.classList.toggle("canvas-downscale", pres.cssImageRendering === "auto");
+  }
+
+  if (!pres.useMipmap || pres.mipLevel === 0) {
+    targetCtx.save();
+    targetCtx.imageSmoothingEnabled = false;
+    if (dirtyCanvasRects && dirtyCanvasRects.length > 0) {
+      for (let i = 0; i < dirtyCanvasRects.length; i++) {
+        const r = dirtyCanvasRects[i];
+        targetCtx.clearRect(r.x, r.y, r.w, r.h);
+        targetCtx.drawImage(composedLayersCanvas, r.x, r.y, r.w, r.h, r.x, r.y, r.w, r.h);
+      }
+    } else {
+      targetCtx.clearRect(0, 0, totalW, totalH);
+      targetCtx.drawImage(composedLayersCanvas, 0, 0);
+    }
+    targetCtx.restore();
+    return;
+  }
+
+  // Pirámide incremental desde nivel 0 -> 1 -> ... -> mipLevel
+  let prevSrc = composedLayersCanvas;
+  let curRects = dirtyCanvasRects;
+  for (let lv = 1; lv <= pres.mipLevel; lv++) {
+    const prevWasValid = mipValid[lv];
+    prevSrc = updateMipLevelFromSource(prevSrc, lv, totalW, totalH, curRects);
+    if (lv < pres.mipLevel && curRects && curRects.length > 0 && prevWasValid) {
+      const nextStep = projectDirtyRectsToMipLevel(curRects, 1, prevSrc.width * 2, prevSrc.height * 2);
+      curRects = nextStep.map((r) => ({ x: r.dx, y: r.dy, w: r.dw, h: r.dh }));
+    } else {
+      curRects = null;
+    }
+  }
+
+  targetCtx.save();
+  targetCtx.imageSmoothingEnabled = false;
+  if (dirtyCanvasRects && dirtyCanvasRects.length > 0) {
+    const step = 1 << pres.mipLevel;
+    const mipW = prevSrc.width;
+    const mipH = prevSrc.height;
+    const proj = projectDirtyRectsToMipLevel(dirtyCanvasRects, pres.mipLevel, totalW, totalH);
+    for (let i = 0; i < proj.length; i++) {
+      const r = proj[i];
+      const dx = r.dx * step;
+      const dy = r.dy * step;
+      const dw = Math.min(totalW - dx, r.dw * step);
+      const dh = Math.min(totalH - dy, r.dh * step);
+      const sw = Math.min(mipW - r.dx, r.dw);
+      const sh = Math.min(mipH - r.dy, r.dh);
+      if (dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) continue;
+      targetCtx.clearRect(dx, dy, dw, dh);
+      targetCtx.drawImage(prevSrc, r.dx, r.dy, sw, sh, dx, dy, dw, dh);
+    }
+  } else {
+    targetCtx.clearRect(0, 0, totalW, totalH);
+    targetCtx.drawImage(prevSrc, 0, 0, prevSrc.width, prevSrc.height, 0, 0, totalW, totalH);
+  }
+  targetCtx.restore();
+}
+
 export function renderAll() {
   if (!ctx) return;
 
@@ -467,27 +660,60 @@ export function renderAll() {
   const { tilesX, tilesY, centerTx, centerTy } = getTiledDimensions();
   const totalW = baseW * tilesX;
   const totalH = baseH * tilesY;
-  if (ctx.canvas.width !== totalW || ctx.canvas.height !== totalH) {
+  const sizeReset = ctx.canvas.width !== totalW || ctx.canvas.height !== totalH;
+  if (sizeReset) {
     ctx.canvas.width = totalW;
     ctx.canvas.height = totalH;
   }
 
-  ctx.clearRect(0, 0, totalW, totalH);
-
   const { lut: rgbaLut, version: palVer } = getCachedPaletteRgbaLut();
   const activeDirtyRect = hasExplicitDirtyReport ? consumeDirtyRects(activeLayerDirtyTracker, w, h) : null;
-  const activeGridRef = state.layers?.[state.activeLayerIndex]?.grid || state.grid;
+  const activeIdx = state.layers && state.layers.length > 0 ? Math.max(0, Math.min(state.layers.length - 1, state.activeLayerIndex || 0)) : 0;
+  const activeGridRef = state.layers?.[activeIdx]?.grid || state.grid;
+
+  const layersToDraw =
+    state.layers && state.layers.length > 0
+      ? state.layers
+      : [{ visible: true, grid: state.grid }];
+
+  const isTiled = tilesX > 1 || tilesY > 1;
+  composedLayersCanvas = ensureOffscreenCanvas(composedLayersCanvas, totalW, totalH);
+  if (!composedLayersCtx) composedLayersCtx = composedLayersCanvas.getContext("2d");
+
+  const onionKey = state.onionSkin && !state.isPlaying ? `1:${state.activeFrameIndex}:${JSON.stringify(state.onionSkinConfig || {})}` : "0";
+  const stackSig = computeLayerStackSignature(layersToDraw, activeIdx, palVer, w, h, onionKey);
+
+  const folderById = new Map();
+  for (let i = 0; i < layersToDraw.length; i++) {
+    const l = layersToDraw[i];
+    if (l?.type === "folder" && l.id) folderById.set(l.id, l);
+  }
+
+  const getEffectiveLayerAlpha = (layer, baseAlpha = 1) => {
+    if (!layer || !layer.visible || !layer.grid || layer.type === "folder") return 0;
+    let folderAlpha = 1;
+    if (layer.folderId) {
+      const parent = folderById.get(layer.folderId);
+      if (parent) {
+        if (!parent.visible) return 0;
+        folderAlpha = parent.opacity ?? 1;
+      }
+    }
+    return baseAlpha * (layer.opacity ?? 1) * folderAlpha;
+  };
 
   const drawLayersStack = (targetCtx, layersStack, baseAlpha = 1, isMainStack = false) => {
-    const folderById = new Map();
-    for (const l of layersStack) {
-      if (l?.type === "folder" && l.id) folderById.set(l.id, l);
+    const fMap = isMainStack ? folderById : new Map();
+    if (!isMainStack) {
+      for (const l of layersStack) {
+        if (l?.type === "folder" && l.id) fMap.set(l.id, l);
+      }
     }
     for (const layer of layersStack) {
       if (!layer.visible || !layer.grid || layer.type === "folder") continue;
       let folderAlpha = 1;
       if (layer.folderId) {
-        const parent = folderById.get(layer.folderId);
+        const parent = fMap.get(layer.folderId);
         if (parent) {
           if (!parent.visible) continue;
           folderAlpha = parent.opacity ?? 1;
@@ -508,54 +734,155 @@ export function renderAll() {
     }
   };
 
-  const layersToDraw =
-    state.layers && state.layers.length > 0
-      ? state.layers
-      : [{ visible: true, grid: state.grid }];
+  const canIncremental =
+    !isTiled &&
+    !sizeReset &&
+    stackSig === lastStackSig &&
+    onionKey === "0" &&
+    composedMeta?.w === w &&
+    composedMeta?.h === h &&
+    composedMeta?.baseW === baseW &&
+    composedMeta?.baseH === baseH &&
+    activeDirtyRect &&
+    !activeDirtyRect.full &&
+    Array.isArray(activeDirtyRect.rects) &&
+    activeDirtyRect.rects.length > 0;
 
-  const isTiled = tilesX > 1 || tilesY > 1;
-  if (!composedLayersCanvas) {
-    composedLayersCanvas = document.createElement("canvas");
-    composedLayersCtx = composedLayersCanvas.getContext("2d");
-  }
-  if (composedLayersCanvas.width !== totalW || composedLayersCanvas.height !== totalH) {
-    composedLayersCanvas.width = totalW;
-    composedLayersCanvas.height = totalH;
-  }
-  composedLayersCtx.clearRect(0, 0, totalW, totalH);
+  let presentedDirtyRects = null;
 
-  if (!isTiled) {
-    drawOnionSkinOverlays(composedLayersCtx, drawLayersStack, baseW, baseH);
-    drawLayersStack(composedLayersCtx, layersToDraw, 1, true);
-  } else {
-    if (!tiledFrameBuffer) {
-      tiledFrameBuffer = document.createElement("canvas");
+  if (canIncremental) {
+    // 1. Asegurar cachés sandwich (Below + Above asociativa)
+    if (belowStackSig !== stackSig) {
+      belowActiveCanvas = ensureOffscreenCanvas(belowActiveCanvas, baseW, baseH);
+      if (!belowActiveCtx) belowActiveCtx = belowActiveCanvas.getContext("2d");
+      belowActiveCtx.clearRect(0, 0, baseW, baseH);
+      for (let i = 0; i < activeIdx; i++) {
+        const layer = layersToDraw[i];
+        const alpha = getEffectiveLayerAlpha(layer, 1);
+        if (alpha <= 0) continue;
+        const buf = rasterizeCachedLayer(layer.grid, w, h, rgbaLut, palVer, false, null);
+        belowActiveCtx.save();
+        belowActiveCtx.imageSmoothingEnabled = false;
+        belowActiveCtx.globalAlpha = alpha;
+        belowActiveCtx.globalCompositeOperation = layer.blendMode || "source-over";
+        belowActiveCtx.drawImage(buf, 0, 0, baseW, baseH);
+        belowActiveCtx.restore();
+      }
+      belowStackSig = stackSig;
     }
-    if (tiledFrameBuffer.width !== baseW || tiledFrameBuffer.height !== baseH) {
-      tiledFrameBuffer.width = baseW;
-      tiledFrameBuffer.height = baseH;
-    }
-    const bCtx = tiledFrameBuffer.getContext("2d");
-    bCtx.clearRect(0, 0, baseW, baseH);
-    drawOnionSkinOverlays(bCtx, drawLayersStack, baseW, baseH);
-    drawLayersStack(bCtx, layersToDraw, 1, true);
 
-    for (let ty = 0; ty < tilesY; ty++) {
-      for (let tx = 0; tx < tilesX; tx++) {
+    canUseAboveCached = canUseAboveStackCache(layersToDraw, activeIdx);
+    if (canUseAboveCached && aboveStackSig !== stackSig) {
+      aboveActiveCanvas = ensureOffscreenCanvas(aboveActiveCanvas, baseW, baseH);
+      if (!aboveActiveCtx) aboveActiveCtx = aboveActiveCanvas.getContext("2d");
+      aboveActiveCtx.clearRect(0, 0, baseW, baseH);
+      for (let i = activeIdx + 1; i < layersToDraw.length; i++) {
+        const layer = layersToDraw[i];
+        const alpha = getEffectiveLayerAlpha(layer, 1);
+        if (alpha <= 0) continue;
+        const buf = rasterizeCachedLayer(layer.grid, w, h, rgbaLut, palVer, false, null);
+        aboveActiveCtx.save();
+        aboveActiveCtx.imageSmoothingEnabled = false;
+        aboveActiveCtx.globalAlpha = alpha;
+        aboveActiveCtx.globalCompositeOperation = "source-over";
+        aboveActiveCtx.drawImage(buf, 0, 0, baseW, baseH);
+        aboveActiveCtx.restore();
+      }
+      aboveStackSig = stackSig;
+    }
+
+    // 2. Rasterizar SOLO las regiones sucias de la capa activa
+    const activeLayer = layersToDraw[activeIdx];
+    const activeAlpha = getEffectiveLayerAlpha(activeLayer, 1);
+    const activeBuf = activeLayer?.grid
+      ? rasterizeCachedLayer(activeLayer.grid, w, h, rgbaLut, palVer, true, activeDirtyRect)
+      : null;
+
+    // 3. Re-componer estrictamente dentro de los dirty rects con 9-arg drawImage
+    const scaledRects = scaleDirtyRectsToCanvas(activeDirtyRect.rects, cellSize, baseW, baseH);
+    const hasBelow = activeIdx > 0;
+    const hasAbove = activeIdx < layersToDraw.length - 1;
+
+    for (let ri = 0; ri < scaledRects.length; ri++) {
+      const r = scaledRects[ri];
+      composedLayersCtx.clearRect(r.x, r.y, r.w, r.h);
+
+      if (hasBelow && belowActiveCanvas) {
         composedLayersCtx.save();
-        composedLayersCtx.globalAlpha = tx === centerTx && ty === centerTy ? 1 : 0.85;
-        composedLayersCtx.drawImage(tiledFrameBuffer, tx * baseW, ty * baseH);
+        composedLayersCtx.imageSmoothingEnabled = false;
+        composedLayersCtx.globalCompositeOperation = "source-over";
+        composedLayersCtx.drawImage(belowActiveCanvas, r.x, r.y, r.w, r.h, r.x, r.y, r.w, r.h);
         composedLayersCtx.restore();
       }
+
+      if (activeBuf && activeAlpha > 0) {
+        composedLayersCtx.save();
+        composedLayersCtx.imageSmoothingEnabled = false;
+        composedLayersCtx.globalAlpha = activeAlpha;
+        composedLayersCtx.globalCompositeOperation = activeLayer.blendMode || "source-over";
+        composedLayersCtx.drawImage(activeBuf, r.gx, r.gy, r.gw, r.gh, r.x, r.y, r.w, r.h);
+        composedLayersCtx.restore();
+      }
+
+      if (hasAbove) {
+        if (canUseAboveCached && aboveActiveCanvas) {
+          composedLayersCtx.save();
+          composedLayersCtx.imageSmoothingEnabled = false;
+          composedLayersCtx.globalCompositeOperation = "source-over";
+          composedLayersCtx.drawImage(aboveActiveCanvas, r.x, r.y, r.w, r.h, r.x, r.y, r.w, r.h);
+          composedLayersCtx.restore();
+        } else {
+          for (let i = activeIdx + 1; i < layersToDraw.length; i++) {
+            const layer = layersToDraw[i];
+            const alpha = getEffectiveLayerAlpha(layer, 1);
+            if (alpha <= 0) continue;
+            const buf = rasterizeCachedLayer(layer.grid, w, h, rgbaLut, palVer, false, null);
+            composedLayersCtx.save();
+            composedLayersCtx.imageSmoothingEnabled = false;
+            composedLayersCtx.globalAlpha = alpha;
+            composedLayersCtx.globalCompositeOperation = layer.blendMode || "source-over";
+            composedLayersCtx.drawImage(buf, r.gx, r.gy, r.gw, r.gh, r.x, r.y, r.w, r.h);
+            composedLayersCtx.restore();
+          }
+        }
+      }
     }
+    presentedDirtyRects = scaledRects;
+  } else {
+    composedLayersCtx.clearRect(0, 0, totalW, totalH);
+    if (!isTiled) {
+      drawOnionSkinOverlays(composedLayersCtx, drawLayersStack, baseW, baseH);
+      drawLayersStack(composedLayersCtx, layersToDraw, 1, true);
+    } else {
+      tiledFrameBuffer = ensureOffscreenCanvas(tiledFrameBuffer, baseW, baseH);
+      const bCtx = tiledFrameBuffer.getContext("2d");
+      bCtx.clearRect(0, 0, baseW, baseH);
+      drawOnionSkinOverlays(bCtx, drawLayersStack, baseW, baseH);
+      drawLayersStack(bCtx, layersToDraw, 1, true);
+
+      for (let ty = 0; ty < tilesY; ty++) {
+        for (let tx = 0; tx < tilesX; tx++) {
+          composedLayersCtx.save();
+          composedLayersCtx.globalAlpha = tx === centerTx && ty === centerTy ? 1 : 0.85;
+          composedLayersCtx.drawImage(tiledFrameBuffer, tx * baseW, ty * baseH);
+          composedLayersCtx.restore();
+        }
+      }
+    }
+    lastStackSig = stackSig;
+    belowStackSig = "";
+    aboveStackSig = "";
+    mipValid[0] = mipValid[1] = mipValid[2] = mipValid[3] = false;
   }
+
   hasExplicitDirtyReport = false;
   dirtyTargetGridRef = null;
   composedMeta = { w, h, cellSize, baseW, baseH, tilesX, tilesY, centerTx, centerTy, totalW, totalH, isTiled };
-  ctx.drawImage(composedLayersCanvas, 0, 0);
+
+  const zoom = state.zoom || 1;
+  presentComposedToMainCanvas(ctx, cellSize, totalW, totalH, zoom, presentedDirtyRects);
 
   // 2. Grilla LOD progresiva + contraste adaptativo a la luminancia del fondo + checkerboard sincronizado
-  const zoom = state.zoom || 1;
   const screenPixelSize = cellSize * zoom;
   syncCheckerboardToGrid(screenPixelSize);
 
@@ -765,7 +1092,7 @@ export function applyZoom(newZoom) {
   const container = document.getElementById("canvasContainer");
   if (!canvas) return;
 
-  const { baseW, baseH } = getCanvasBasePx();
+  const { w, h, cellSize, baseW, baseH } = getCanvasBasePx();
   const { tilesX, tilesY } = getTiledDimensions();
   const internalW = baseW * tilesX;
   const internalH = baseH * tilesY;
@@ -779,6 +1106,8 @@ export function applyZoom(newZoom) {
 
   canvas.style.width = `${scaledW}px`;
   canvas.style.height = `${scaledH}px`;
+  const downscalePres = resolveDownscalePresentation(cellSize, state.zoom);
+  canvas.classList?.toggle("canvas-downscale", downscalePres.cssImageRendering === "auto");
   const ovCanvas = document.getElementById("overlayCanvas");
   if (ovCanvas) {
     if (ovCanvas.width !== internalW || ovCanvas.height !== internalH) {
@@ -905,6 +1234,16 @@ export function renderPreview() {
   const preview = document.getElementById("previewCanvas");
   if (!preview) return;
 
+  if (isPointerDrawing) {
+    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+    if (now - lastPreviewRenderAt < PREVIEW_THROTTLE_MS) {
+      previewDirtyDuringStroke = true;
+      return;
+    }
+    lastPreviewRenderAt = now;
+    previewDirtyDuringStroke = false;
+  }
+
   const pCtx = preview.getContext("2d");
   const { w, h } = getGridDims();
   const mode = state.tiledMode || "none";
@@ -917,8 +1256,12 @@ export function renderPreview() {
     preview.width = targetW;
     preview.height = targetH;
   }
-  preview.style.aspectRatio = `${targetW} / ${targetH}`;
-  preview.style.setProperty("--preview-ar", String(targetW / targetH));
+  const aspectKey = `${targetW}/${targetH}`;
+  if (aspectKey !== lastPreviewAspectKey) {
+    lastPreviewAspectKey = aspectKey;
+    preview.style.aspectRatio = `${targetW} / ${targetH}`;
+    preview.style.setProperty("--preview-ar", String(targetW / targetH));
+  }
 
   pCtx.clearRect(0, 0, targetW, targetH);
 
@@ -945,7 +1288,11 @@ export function renderPreview() {
     composedMeta.tilesY === tilesY
   ) {
     pCtx.save();
-    pCtx.imageSmoothingEnabled = false;
+    const previewDispW = preview.clientWidth || 96;
+    const previewDispH = preview.clientHeight || 96;
+    const isPreviewDownscaled = targetW > previewDispW || targetH > previewDispH;
+    pCtx.imageSmoothingEnabled = isPreviewDownscaled;
+    if (isPreviewDownscaled) pCtx.imageSmoothingQuality = "high";
     if (tilesX === 1 && tilesY === 1) {
       pCtx.drawImage(composedLayersCanvas, 0, 0, composedMeta.baseW, composedMeta.baseH, 0, 0, w, h);
     } else {

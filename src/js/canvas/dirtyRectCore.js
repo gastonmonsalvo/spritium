@@ -4,6 +4,8 @@
  * para rasterización incremental de capas sin dependencias del DOM.
  */
 
+import { computeRectsUnionArea } from "./layerCompositorCore.js";
+
 const MAX_DIRTY_RECTS = 8;
 const MERGE_PAD_PX = 0;
 
@@ -129,7 +131,6 @@ function resetTracker(tracker) {
 function getClampedSubRects(rawRects, w, h) {
   /** @type {Array<{ x: number, y: number, w: number, h: number }>} */
   const clamped = [];
-  let totalArea = 0;
   for (let i = 0; i < rawRects.length; i++) {
     const r = rawRects[i];
     const x0 = Math.max(0, Math.floor(r.minX));
@@ -137,11 +138,9 @@ function getClampedSubRects(rawRects, w, h) {
     const x1 = Math.min(w - 1, Math.ceil(r.maxX));
     const y1 = Math.min(h - 1, Math.ceil(r.maxY));
     if (x1 < x0 || y1 < y0) continue;
-    const dw = x1 - x0 + 1;
-    const dh = y1 - y0 + 1;
-    totalArea += dw * dh;
-    clamped.push({ x: x0, y: y0, w: dw, h: dh });
+    clamped.push({ x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 });
   }
+  const totalArea = computeRectsUnionArea(clamped);
   return { clamped, totalArea };
 }
 

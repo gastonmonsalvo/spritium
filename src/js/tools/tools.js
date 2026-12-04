@@ -19,6 +19,7 @@ import {
   stampCompiledBrushAtCore,
   stampCompiledBrushPathCore,
 } from "./customBrushStampCore.js";
+import { stampStandardBrushPathCore } from "./brushPathEngineCore.js";
 import {
   getActiveRegion,
   isInsideSelection,
@@ -307,14 +308,29 @@ export function plotBrushWithMirror(cx, cy, colorIndex, brushSize = state.brushS
     }
     return;
   }
-  for (let dy = start; dy <= end; dy++) {
-    for (let dx = start; dx <= end; dx++) {
-      const px = cx + dx;
-      const py = cy + dy;
-      if (matchesBrushPattern(px, py, pat, anchorX, anchorY, size)) {
-        plotWithMirror(px, py, colorIndex);
-      }
-    }
+  const { w, h } = getGridDims();
+  const tiled = state.tiledMode || "none";
+  const dirtyRects = stampStandardBrushPathCore({
+    grid: state.grid,
+    gw: w,
+    gh: h,
+    pointsX: [cx],
+    pointsY: [cy],
+    pointCount: 1,
+    size,
+    shape: "square",
+    pattern: pat,
+    anchorX,
+    anchorY,
+    colorIndex,
+    transforms: getSymmetryTransforms(w, h),
+    selection: state.selection,
+    tileX: tiled === "x" || tiled === "both",
+    tileY: tiled === "y" || tiled === "both",
+  });
+  for (let i = 0; i < dirtyRects.length; i++) {
+    const r = dirtyRects[i];
+    markActiveLayerDirtyRect(r[0], r[1], r[2], r[3]);
   }
 }
 
@@ -363,8 +379,34 @@ export function plotBrushPathWithMirror(pointsX, pointsY, pointCount, colorIndex
       return;
     }
   }
-  for (let i = 0; i < pointCount; i++) {
-    plotBrushWithMirror(pointsX[i], pointsY[i], colorIndex, brushSize);
+  const pat = allowBrushPattern ? (state.activeBrushPattern || "solid") : "solid";
+  const shape = allowBrushPattern && pat === "solid" ? (state.brushShape || "square") : "square";
+  const { start, size } = getBrushOffsets(brushSize);
+  const anchorX = state.patternAnchor ? state.patternAnchor.x : pointsX[0] + start;
+  const anchorY = state.patternAnchor ? state.patternAnchor.y : pointsY[0] + start;
+  const { w, h } = getGridDims();
+  const tiled = state.tiledMode || "none";
+  const dirtyRects = stampStandardBrushPathCore({
+    grid: state.grid,
+    gw: w,
+    gh: h,
+    pointsX,
+    pointsY,
+    pointCount,
+    size,
+    shape,
+    pattern: pat,
+    anchorX,
+    anchorY,
+    colorIndex,
+    transforms: getSymmetryTransforms(w, h),
+    selection: state.selection,
+    tileX: tiled === "x" || tiled === "both",
+    tileY: tiled === "y" || tiled === "both",
+  });
+  for (let i = 0; i < dirtyRects.length; i++) {
+    const r = dirtyRects[i];
+    markActiveLayerDirtyRect(r[0], r[1], r[2], r[3]);
   }
 }
 
