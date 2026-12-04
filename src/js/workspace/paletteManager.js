@@ -2,7 +2,7 @@
  * paletteManager.js: Fachada pública de gestión de paletas y registro de colores libres en el lienzo.
  */
 
-import { state } from "../core/state.js";
+import { state, notify } from "../core/state.js";
 import { setStatus, openCustomRgbaPopover } from "../ui/index.js";
 import {
   FREE_BRUSH_IDX,
@@ -15,6 +15,12 @@ import {
   buildPaletteUI,
   swapPrimarySecondaryColors,
   resetSecondaryColorToTransparent,
+  setPaletteSortMode,
+  togglePaletteSortDir,
+  togglePaletteOnlyUsed,
+  setPaletteSwatchSize,
+  syncPaletteViewUI,
+  initPaletteBoxResizer,
 } from "./paletteSwatchesUI.js";
 import {
   registerColorCore,
@@ -45,6 +51,12 @@ export {
   swapPrimarySecondaryColors,
   resetSecondaryColorToTransparent,
   highlightCurrentSwatch,
+  setPaletteSortMode,
+  togglePaletteSortDir,
+  togglePaletteOnlyUsed,
+  setPaletteSwatchSize,
+  syncPaletteViewUI,
+  initPaletteBoxResizer,
 };
 
 /** Registra un color HEX/RGBA en `state.paletteMap` reutilizando su índice si ya existe. */
@@ -78,15 +90,32 @@ export function prepareFreeColor(hex, slot = "primary") {
   const { normalized, reused } = prepareFreeColorCore(state.paletteMap, state, hex, slot);
   if (reused) {
     highlightCurrentSwatch();
+    notify("palette:colorChanged");
     setStatus({ key: "log.color_active", params: { hex: normalized } });
     return;
   }
   renderActiveColorsIndicator();
+  notify("palette:colorChanged");
   setStatus({ key: "log.free_ready", params: { hex: normalized } });
 }
 
-/** Asegura que todo color usado en píxeles del lienzo esté visible en la paleta activa / personalizados. */
-export function syncCanvasColorsToPalette() {
+/**
+ * Asegura que todo color usado en píxeles del lienzo esté visible en la paleta activa / personalizados.
+ * Con `fastPath: true`, evita escanear todo el lienzo si no hay colores libres ni filtro de usados activo.
+ * @param {{ fastPath?: boolean }} [options]
+ */
+export function syncCanvasColorsToPalette({ fastPath = false } = {}) {
+  if (fastPath && !state.paletteOnlyUsed) {
+    const map = state.paletteMap || {};
+    if (!map[FREE_BRUSH_IDX] && !map[FREE_SECONDARY_IDX]) {
+      const c1 = state.currentColorIndex;
+      const c2 = state.secondaryColorIndex;
+      const custom = state.customColorIndices || [];
+      const c1Ok = !c1 || c1 < 40 || custom.includes(c1);
+      const c2Ok = !c2 || c2 < 40 || custom.includes(c2);
+      if (c1Ok && c2Ok) return;
+    }
+  }
   const layers = state.layers?.length ? state.layers : [{ grid: state.grid }];
   const res = syncCanvasColorsToPaletteCore({
     layers,

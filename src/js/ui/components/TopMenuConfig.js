@@ -3,7 +3,14 @@
  * TopMenuConfig.js: Esquema de datos declarativo para la barra de menú superior.
  */
 
-export const RESOLUTION_PRESETS = [16, 32, 64, 96, 128, 256, 512];
+import {
+  SQUARE_RESOLUTION_PRESETS,
+  MENU_SCENE_RESOLUTION_PRESETS,
+  RESOLUTION_PRESET_GROUPS,
+} from "../../core/resolutionPresetsCore.js";
+
+export const RESOLUTION_PRESETS = SQUARE_RESOLUTION_PRESETS;
+export { MENU_SCENE_RESOLUTION_PRESETS };
 
 /** @type {Array<Record<string, any>>} */
 export const TOP_MENU_ITEMS = [
@@ -44,6 +51,7 @@ export const TOP_MENU_ITEMS = [
       { icon: "flip-horizontal-2", labelKey: "menu.edit.flip_h", action: "flipSelectionH" },
       { icon: "flip-vertical-2", labelKey: "menu.edit.flip_v", action: "flipSelectionV" },
       { icon: "rotate-cw", labelKey: "menu.canvas.rotate_90", action: "rotateSelection90" },
+      { icon: "refresh-cw", labelKey: "menu.canvas.rotate_180", action: "rotateSelection180" },
       { icon: "scaling", labelKey: "menu.canvas.free_transform", action: "startFreeTransform", shortcut: "Shift+T" },
       { divider: true },
       {
@@ -59,6 +67,20 @@ export const TOP_MENU_ITEMS = [
             arg: size,
           })),
           { divider: true },
+          {
+            icon: "monitor",
+            labelKey: "menu.canvas.more_resolutions",
+            submenu: RESOLUTION_PRESET_GROUPS.filter((g) => g.id !== "ratio1x1").flatMap((g, idx) => {
+              const header = { groupLabelKey: g.labelKey };
+              const items = g.presets.map((p) => ({
+                labelText: `${p.w}×${p.h} px`,
+                shortcut: p.aspect,
+                action: "changeResolution",
+                args: [p.w, p.h],
+              }));
+              return idx > 0 ? [{ divider: true }, header, ...items] : [header, ...items];
+            }),
+          },
           { id: "btnResCustom", labelKey: "menu.canvas.custom_res", action: "openCustomResModal" },
         ],
       },
@@ -101,14 +123,9 @@ export const TOP_MENU_ITEMS = [
         ],
       },
       { divider: true },
-      { icon: "flip-horizontal-2", labelKey: "menu.edit.flip_h", action: "flipSelectionH" },
-      { icon: "flip-vertical-2", labelKey: "menu.edit.flip_v", action: "flipSelectionV" },
-      { icon: "rotate-cw", labelKey: "menu.canvas.rotate_90_cw", action: "rotateSelection90" },
-      { icon: "refresh-cw", labelKey: "menu.canvas.rotate_180", action: "rotateSelection180" },
-      { divider: true },
       { icon: "square-dashed", labelKey: "menu.canvas.outline_advanced", action: "outlineAction" },
       { divider: true },
-      { icon: "sparkles", labelKey: "menu.canvas.noise", action: "openNoiseModal" },
+      { icon: "grip", labelKey: "menu.canvas.noise", action: "openNoiseModal" },
       { icon: "palette", labelKey: "menu.canvas.hsl", action: "openHslModal" },
       { icon: "eclipse", labelKey: "menu.canvas.drop_shadow", action: "openDropShadowModal" },
     ],
@@ -139,8 +156,8 @@ export const TOP_MENU_ITEMS = [
           { id: "menuMirrorV", icon: "flip-vertical-2", labelKey: "menu.view.mirror_v", action: "toggleMirrorV", shortcut: "Y" },
           { id: "menuMirrorDiagMain", icon: "slash", labelKey: "menu.view.mirror_diag_main", action: "toggleMirrorDiagMain" },
           { id: "menuMirrorDiagAnti", icon: "slash", labelKey: "menu.view.mirror_diag_anti", action: "toggleMirrorDiagAnti" },
-          { id: "menuMirrorRadial90", icon: "refresh-cw", labelKey: "menu.view.mirror_r90", action: "toggleMirrorRadial", arg: "rot90" },
-          { id: "menuMirrorRadial45", icon: "sparkles", labelKey: "menu.view.mirror_r45", action: "toggleMirrorRadial", arg: "oct45" },
+          { id: "menuMirrorRadial90", icon: "radial-90", labelKey: "menu.view.mirror_r90", action: "toggleMirrorRadial", arg: "rot90" },
+          { id: "menuMirrorRadial45", icon: "radial-45", labelKey: "menu.view.mirror_r45", action: "toggleMirrorRadial", arg: "oct45" },
           { divider: true },
           { active: true, icon: "square", labelKey: "menu.view.tiled_none", action: "setTiledMode", arg: "none", attrs: { "data-tiled-mode": "none" } },
           { icon: "grid-2x2", labelKey: "menu.view.tiled_both", action: "setTiledMode", arg: "both", attrs: { "data-tiled-mode": "both" } },
@@ -162,6 +179,7 @@ export const TOP_MENU_ITEMS = [
         labelKey: "menu.view.panels_sub",
         submenu: [
           { id: "menuTilesetPanel", icon: "layout-grid", labelKey: "menu.view.tileset", action: "toggleTilesetPanel", shortcut: "P" },
+          { id: "menuHueShiftPanel", icon: "bar-chart-2", labelKey: "menu.view.hue_shift", action: "toggleHueShiftPanel" },
           { id: "menuLeftPanel", active: true, icon: "panel-left", labelKey: "menu.view.panel_left", action: "toggleLeftPanel" },
           { id: "menuRightPanel", active: true, icon: "panel-right", labelKey: "menu.view.panel_right", action: "toggleRightPanel" },
           { id: "menuBottomPanel", active: true, icon: "panel-bottom", labelKey: "menu.view.panel_bottom", action: "toggleBottomPanel" },

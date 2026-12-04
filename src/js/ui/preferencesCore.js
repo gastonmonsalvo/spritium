@@ -4,6 +4,12 @@
  * de preferencias de usuario sin dependencias del DOM ni de localStorage.
  */
 
+import {
+  VALID_PALETTE_SORT_MODES,
+  normalizePaletteBoxHeight,
+  normalizeSwatchSizeKey,
+} from "../workspace/paletteSortCore.js";
+
 export const USER_PREFS_STORAGE_KEY = "spritium_user_prefs_v1";
 
 export const DEFAULT_USER_PREFS = Object.freeze({
@@ -37,7 +43,8 @@ export const DEFAULT_USER_PREFS = Object.freeze({
     outline: true,
   }),
   gridCoordsConfig: Object.freeze({
-    color: "#38bdf8",
+    color: "#030f14",
+    autoColor: true,
     opacity: 0.14,
     showGuides: true,
     showBadge: true,
@@ -60,6 +67,14 @@ export const DEFAULT_USER_PREFS = Object.freeze({
     opacity: 0.45,
     oddHalfLine: false,
   }),
+  symmetryGuidesConfig: Object.freeze({
+    color: "#030f14",
+    diagColor: "#a855f7",
+    autoColor: true,
+    thickness: 1.5,
+    opacity: 0.9,
+    lineStyle: "dashed",
+  }),
   guidesOverlayConfig: Object.freeze({
     autoColor: true,
     measureColor: "#f59e0b",
@@ -71,10 +86,19 @@ export const DEFAULT_USER_PREFS = Object.freeze({
     stepX: 8,
     stepY: 8,
     checkerContrast: 14,
+    autoColor: true,
+    color: "#38bdf8",
   }),
   rulerConfig: Object.freeze({
     mode: "auto",
     step: 8,
+  }),
+  paletteViewConfig: Object.freeze({
+    sortMode: "default",
+    sortDir: "asc",
+    onlyUsed: false,
+    swatchSize: "m",
+    boxHeight: null,
   }),
 });
 
@@ -107,9 +131,11 @@ export function normalizeUserPreferences(raw) {
   const gcoords = raw?.gridCoordsConfig || {};
   const cgrid = raw?.customGrid || {};
   const cguides = raw?.centerGuidesConfig || {};
+  const sguides = raw?.symmetryGuidesConfig || {};
   const goverlays = raw?.guidesOverlayConfig || {};
   const bgrid = raw?.baseGridConfig || {};
   const rcfg = raw?.rulerConfig || {};
+  const pview = raw?.paletteViewConfig || {};
   const opacity = Math.max(0.2, Math.min(1, Number(cfg.opacity ?? DEFAULT_USER_PREFS.pixelCursorConfig.opacity) || 0.75));
   const activeColorAlpha = Math.max(0.1, Math.min(1, Number(cfg.activeColorAlpha ?? DEFAULT_USER_PREFS.pixelCursorConfig.activeColorAlpha) || 0.75));
   const gcOpacity = Math.max(0.05, Math.min(0.6, Number(gcoords.opacity ?? DEFAULT_USER_PREFS.gridCoordsConfig.opacity) || 0.14));
@@ -159,6 +185,7 @@ export function normalizeUserPreferences(raw) {
     },
     gridCoordsConfig: {
       color: isHexColor(gcoords.color) ? gcoords.color.trim() : DEFAULT_USER_PREFS.gridCoordsConfig.color,
+      autoColor: typeof gcoords.autoColor === "boolean" ? gcoords.autoColor : DEFAULT_USER_PREFS.gridCoordsConfig.autoColor,
       opacity: gcOpacity,
       showGuides: typeof gcoords.showGuides === "boolean" ? gcoords.showGuides : DEFAULT_USER_PREFS.gridCoordsConfig.showGuides,
       showBadge: typeof gcoords.showBadge === "boolean" ? gcoords.showBadge : DEFAULT_USER_PREFS.gridCoordsConfig.showBadge,
@@ -181,6 +208,14 @@ export function normalizeUserPreferences(raw) {
       opacity: Math.max(0.1, Math.min(1, Number(cguides.opacity ?? DEFAULT_USER_PREFS.centerGuidesConfig.opacity) || 0.45)),
       oddHalfLine: typeof cguides.oddHalfLine === "boolean" ? cguides.oddHalfLine : DEFAULT_USER_PREFS.centerGuidesConfig.oddHalfLine,
     },
+    symmetryGuidesConfig: {
+      color: isHexColor(sguides.color) ? sguides.color.trim() : DEFAULT_USER_PREFS.symmetryGuidesConfig.color,
+      diagColor: isHexColor(sguides.diagColor) ? sguides.diagColor.trim() : DEFAULT_USER_PREFS.symmetryGuidesConfig.diagColor,
+      autoColor: typeof sguides.autoColor === "boolean" ? sguides.autoColor : DEFAULT_USER_PREFS.symmetryGuidesConfig.autoColor,
+      thickness: Math.max(0.5, Math.min(3, Math.round((Number(sguides.thickness ?? DEFAULT_USER_PREFS.symmetryGuidesConfig.thickness) || 1.5) * 2) / 2)),
+      opacity: Math.max(0.1, Math.min(1, Number(sguides.opacity ?? DEFAULT_USER_PREFS.symmetryGuidesConfig.opacity) || 0.9)),
+      lineStyle: sguides.lineStyle === "solid" || sguides.lineStyle === "dotted" ? sguides.lineStyle : "dashed",
+    },
     guidesOverlayConfig: {
       autoColor: typeof goverlays.autoColor === "boolean" ? goverlays.autoColor : DEFAULT_USER_PREFS.guidesOverlayConfig.autoColor,
       measureColor: isHexColor(goverlays.measureColor) ? goverlays.measureColor.trim() : DEFAULT_USER_PREFS.guidesOverlayConfig.measureColor,
@@ -192,10 +227,19 @@ export function normalizeUserPreferences(raw) {
       stepX: Math.max(1, Math.min(128, Math.round(Number(bgrid.stepX ?? bgrid.step ?? DEFAULT_USER_PREFS.baseGridConfig.stepX) || 8))),
       stepY: Math.max(1, Math.min(128, Math.round(Number(bgrid.stepY ?? bgrid.step ?? DEFAULT_USER_PREFS.baseGridConfig.stepY) || 8))),
       checkerContrast: Math.max(4, Math.min(64, Math.round(Number(bgrid.checkerContrast ?? DEFAULT_USER_PREFS.baseGridConfig.checkerContrast) || 14))),
+      autoColor: typeof bgrid.autoColor === "boolean" ? bgrid.autoColor : DEFAULT_USER_PREFS.baseGridConfig.autoColor,
+      color: isHexColor(bgrid.color) ? bgrid.color.trim() : DEFAULT_USER_PREFS.baseGridConfig.color,
     },
     rulerConfig: {
       mode: rcfg.mode === "fixed" ? "fixed" : "auto",
       step: Math.max(1, Math.min(64, Math.round(Number(rcfg.step ?? DEFAULT_USER_PREFS.rulerConfig.step) || 8))),
+    },
+    paletteViewConfig: {
+      sortMode: VALID_PALETTE_SORT_MODES.includes(pview.sortMode) ? pview.sortMode : "default",
+      sortDir: pview.sortDir === "desc" ? "desc" : "asc",
+      onlyUsed: typeof pview.onlyUsed === "boolean" ? pview.onlyUsed : DEFAULT_USER_PREFS.paletteViewConfig.onlyUsed,
+      swatchSize: normalizeSwatchSizeKey(pview.swatchSize),
+      boxHeight: normalizePaletteBoxHeight(pview.boxHeight),
     },
   };
 }
@@ -217,8 +261,10 @@ export function extractPreferencesFromState(appState) {
     gridCoordsConfig: appState?.gridCoordsConfig,
     customGrid: appState?.customGrid,
     centerGuidesConfig: appState?.centerGuidesConfig,
+    symmetryGuidesConfig: appState?.symmetryGuidesConfig,
     guidesOverlayConfig: appState?.guidesOverlayConfig,
     baseGridConfig: appState?.baseGridConfig,
     rulerConfig: appState?.rulerConfig,
+    paletteViewConfig: appState?.paletteViewConfig,
   });
 }

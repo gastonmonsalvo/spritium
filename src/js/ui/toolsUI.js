@@ -2,7 +2,7 @@
  * toolsUI.js: Estado visual de herramientas, grosor, modo línea/curva y opciones contextuales.
  */
 
-import { state, notify } from "../core/state.js";
+import { state, getGridDims, notify, subscribe } from "../core/state.js";
 import { renderAll } from "../canvas/canvas.js";
 import { commitFreeTransform } from "../tools/freeTransform.js";
 import { setStatus, refreshIcons } from "./status.js";
@@ -11,14 +11,20 @@ import { getToolCursorCss } from "./cursors.js";
 import {
   TILEMAP_PLACE_TOOLS,
   BRUSH_SIZE_TOOLS,
+  LINE_STYLE_TOOLS,
   TOOL_BUTTON_IDS,
   computeMinBrushSize,
+  computeMaxBrushSize,
+  computeBrushSizeStep,
   clampBrushSize,
   normalizeLineMode,
   clampCurveControlPoints,
   normalizeNoiseBrushMode,
   normalizeLineStyle,
 } from "../tools/toolStateCore.js";
+
+let lastSyncedBrushBoundsSig = "";
+let brushBoundsSubscribed = false;
 
 
 let lastPencilTool = "pencil";
@@ -75,29 +81,41 @@ export function getMinBrushSize() {
 }
 
 /**
- * Actualiza el grosor reutilizable (en px) respetando el mínimo de la herramienta/patrón activo.
+ * Actualiza el grosor reutilizable (en px) respetando el mínimo de la herramienta/patrón
+ * y el techo adaptativo al lado corto del lienzo activo.
  * @param {number} size
  * @param {boolean} [announce=true]
  */
 export function setBrushSize(size, announce = true) {
   const minSize = getMinBrushSize();
-  const clamped = clampBrushSize(size, minSize);
+  const step = computeBrushSizeStep({
+    currentTool: state.currentTool,
+    activeCustomBrushId: state.activeCustomBrushId,
+    activeBrushPattern: state.activeBrushPattern,
+  });
+  const { w: gridW, h: gridH } = getGridDims();
+  const maxSize = computeMaxBrushSize({ gridW, gridH, minSize, step });
+  const clamped = clampBrushSize(size, minSize, step, state.brushSize, maxSize);
   state.brushSize = clamped;
+  lastSyncedBrushBoundsSig = `${gridW}x${gridH}|${minSize}|${step}`;
 
   const numInput = typeof document !== "undefined" ? document.getElementById("brushSizeNumber") : null;
   if (numInput) {
     numInput.min = String(minSize);
+    numInput.max = String(maxSize);
+    numInput.step = String(step);
     if (Number(numInput.value) !== clamped) {
       numInput.value = String(clamped);
     }
   }
 
   const slider = typeof document !== "undefined" ? document.getElementById("brushSizeInput") : null;
-  const sliderVal = Math.min(64, clamped);
   if (slider) {
     slider.min = String(minSize);
-    if (Number(slider.value) !== sliderVal) {
-      slider.value = String(sliderVal);
+    slider.max = String(maxSize);
+    slider.step = String(step);
+    if (Number(slider.value) !== clamped) {
+      slider.value = String(clamped);
     }
   }
 
@@ -105,16 +123,37 @@ export function setBrushSize(size, announce = true) {
     setStatus({ key: "log.brush_size", params: { size: clamped } });
   }
   notify("polygon:refreshPreview");
+  notify("curve:refreshPreview");
+  if (state.showPixelCursor) renderAll();
+}
+
+function syncBrushSizeBoundsIfNeeded() {
+  if (typeof document === "undefined") return;
+  const minSize = getMinBrushSize();
+  const step = computeBrushSizeStep({
+    currentTool: state.currentTool,
+    activeCustomBrushId: state.activeCustomBrushId,
+    activeBrushPattern: state.activeBrushPattern,
+  });
+  const { w: gridW, h: gridH } = getGridDims();
+  const sig = `${gridW}x${gridH}|${minSize}|${step}`;
+  if (sig === lastSyncedBrushBoundsSig) return;
+  setBrushSize(state.brushSize, false);
 }
 
 /** Cambia el modo de la herramienta de línea (straight o curve).
  * @param {string} mode */
 export function setLineMode(mode) {
-  state.lineMode = normalizeLineMode(mode);
+  const prev = state.lineMode || "straight";
+  const next = normalizeLineMode(mode);
+  if (prev === "curve" && next !== "curve") {
+    notify("curve:commit");
+  }
+  state.lineMode = next;
   updateToolOptionsUI(state.currentTool);
   setStatus(
     state.lineMode === "curve"
-      ? { key: "log.line_curve", params: { pts: state.curveControlPoints || 1 } }
+      ? { key: "log.line_curve_vector" }
       : { key: "log.line_straight" },
   );
 }
@@ -148,6 +187,8 @@ export function setLineStyle(style) {
   };
   setStatus({ key: "log.line_style", params: { style: i18n.t(`log.line_style_${state.lineStyle}`) } });
   notify("polygon:refreshPreview");
+  notify("curve:refreshPreview");
+  if (state.showPixelCursor) renderAll();
 }
 
 /**
@@ -176,6 +217,9 @@ export function updateToolOptionsUI(toolName = state.currentTool) {
   const optPencil = document.getElementById("optPencilSelector");
 
   const ftActive = Boolean(state.freeTransform);
+  if (toolName !== "move" && state.floatingSelection) {
+    state.floatingSelection = null;
+  }
   if (optFT) {
     optFT.style.display = ftActive ? "flex" : "none";
     if (ftActive) {
@@ -206,7 +250,7 @@ export function updateToolOptionsUI(toolName = state.currentTool) {
     if (paintCanvas) paintCanvas.style.cursor = getToolCursorCss(toolName);
   }
   if (optLine) {
-    const showLineOpts = !inTilemapPlaceMode && (toolName === "line" || isShape || isPoly);
+    const showLineOpts = !inTilemapPlaceMode && LINE_STYLE_TOOLS.has(toolName);
     optLine.style.display = showLineOpts ? "flex" : "none";
     if (showLineOpts) {
       const mode = state.lineMode || "straight";
@@ -219,12 +263,8 @@ export function updateToolOptionsUI(toolName = state.currentTool) {
       document.getElementById("lineStyleDotted")?.classList.toggle("active", style === "dotted");
       document.getElementById("lineStyleDashed")?.classList.toggle("active", style === "dashed");
       document.getElementById("lineStyleDashdot")?.classList.toggle("active", style === "dashdot");
-      const curvePtsRow = document.getElementById("optCurvePoints");
-      if (curvePtsRow) curvePtsRow.style.display = toolName === "line" && mode === "curve" ? "flex" : "none";
-      const pts = Math.max(1, Math.min(3, Number(state.curveControlPoints) || 1));
-      document.getElementById("curvePts1")?.classList.toggle("active", pts === 1);
-      document.getElementById("curvePts2")?.classList.toggle("active", pts === 2);
-      document.getElementById("curvePts3")?.classList.toggle("active", pts === 3);
+      const curveActionsRow = document.getElementById("optVectorCurveActions");
+      if (curveActionsRow) curveActionsRow.style.display = toolName === "line" && mode === "curve" ? "flex" : "none";
       if (toolName === "line") {
         const lineBtn = document.getElementById("toolLine");
         if (lineBtn) {
@@ -254,7 +294,8 @@ export function updateToolOptionsUI(toolName = state.currentTool) {
     if (chkFill) chkFill.checked = Boolean(state.fillShapes);
   }
   if (optFillPolygons) {
-    optFillPolygons.style.display = !inTilemapPlaceMode && isPoly ? "flex" : "none";
+    const isVectorCurve = toolName === "line" && (state.lineMode || "straight") === "curve";
+    optFillPolygons.style.display = !inTilemapPlaceMode && (isPoly || isVectorCurve) ? "flex" : "none";
     const chkFillPoly = document.getElementById("chkFillPolygons");
     if (chkFillPoly) chkFillPoly.checked = state.fillPolygons !== false;
   }
@@ -275,6 +316,10 @@ export function updateToolOptionsUI(toolName = state.currentTool) {
   if (optCustomBrushes) {
     optCustomBrushes.style.display =
       !inTilemapPlaceMode && (toolName === "pencil" || toolName === "line" || isShape || isPoly) ? "flex" : "none";
+  }
+  const shapeRow = document.getElementById("brushSolidShapeRow");
+  if (shapeRow && (!showBrushSize || toolName === "spray")) {
+    shapeRow.style.display = "none";
   }
   if (optMagic) {
     optMagic.style.display = toolName === "magicSelect" ? "flex" : "none";
@@ -349,8 +394,9 @@ export function updateToolOptionsUI(toolName = state.currentTool) {
   if (isFilter) {
     lastFilterTool = toolName;
     const filterBtn = document.getElementById("toolFilterBrush");
-    const iconName = toolName === "jumble" ? "shuffle" : toolName === "noise" ? "sparkles" : "droplet";
+    const iconName = toolName === "jumble" ? "shuffle" : toolName === "noise" ? "grip" : "droplet";
     if (filterBtn) {
+      filterBtn.dataset.activeSubtool = toolName;
       filterBtn.innerHTML = `<i data-lucide="${iconName}" class="ui-icon"></i>`;
       refreshIcons(filterBtn);
     }
@@ -358,6 +404,7 @@ export function updateToolOptionsUI(toolName = state.currentTool) {
     document.getElementById("filterBtnJumble")?.classList.toggle("active", toolName === "jumble");
     document.getElementById("filterBtnNoise")?.classList.toggle("active", toolName === "noise");
   }
+  notify("tool:changed", toolName);
 }
 
 const MOBILE_TOOL_ICONS = {
@@ -382,8 +429,8 @@ const MOBILE_TOOL_ICONS = {
   shading: "sun-dim",
   blur: "droplet",
   jumble: "shuffle",
-  noise: "sparkles",
-  backgroundEraser: "eraser",
+  noise: "grip",
+  backgroundEraser: "sparkles",
 };
 
 let previousToolBeforeEyedropper = "pencil";
@@ -479,6 +526,9 @@ export function setTool(toolName) {
   if (state.currentTool === "polygon" && toolName !== "polygon") {
     notify("tool:cancelPending");
   }
+  if (state.currentTool === "line" && toolName !== "line") {
+    notify("curve:commit");
+  }
   if (toolName === "eyedropper" && state.currentTool && state.currentTool !== "eyedropper") {
     previousToolBeforeEyedropper = state.currentTool;
   }
@@ -568,6 +618,7 @@ export function initToolOptionsControls() {
       state.sprayDensity = pct / 100;
       sprayInput.value = String(pct);
       if (announce) setStatus({ key: "log.spray_density", params: { pct } });
+      if (state.showPixelCursor) renderAll();
     };
     sprayInput.value = String(Math.round(Math.max(0.1, Math.min(1, Number(state.sprayDensity ?? 0.3))) * 100));
     sprayInput.addEventListener("input", () => syncSpray(false));
@@ -596,6 +647,14 @@ export function initToolOptionsControls() {
       setStatus({ key: state.magicContiguous ? "log.magic_contig" : "log.magic_global" });
     });
   }
+
+  if (!brushBoundsSubscribed) {
+    brushBoundsSubscribed = true;
+    subscribe("doc:changed", syncBrushSizeBoundsIfNeeded);
+    subscribe("history", syncBrushSizeBoundsIfNeeded);
+    subscribe("canvas:rendered", syncBrushSizeBoundsIfNeeded);
+  }
+  syncBrushSizeBoundsIfNeeded();
 }
 
 /**

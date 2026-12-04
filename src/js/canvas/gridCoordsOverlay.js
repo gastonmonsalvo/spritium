@@ -3,15 +3,15 @@
  * (resalta la fila y columna activas y muestra una etiqueta flotante X/Y).
  */
 
-import { CANVAS_PX, state, getGridDims } from "../core/state.js";
+import { CANVAS_PX, state, getGridDims, getSymmetryPivot } from "../core/state.js";
 
 function hexToRgbTuple(hex) {
   const clean = String(hex || "").replace("#", "").trim();
-  if (clean.length !== 6 && clean.length !== 8) return [56, 189, 248];
+  if (clean.length !== 6 && clean.length !== 8) return [3, 15, 20];
   const r = parseInt(clean.slice(0, 2), 16);
   const g = parseInt(clean.slice(2, 4), 16);
   const b = parseInt(clean.slice(4, 6), 16);
-  if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return [56, 189, 248];
+  if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return [3, 15, 20];
   return [r, g, b];
 }
 
@@ -23,7 +23,8 @@ export function renderGridCoordsOverlay() {
   const overlay = document.getElementById("gridCoordsOverlay");
   if (!overlay) return;
 
-  if (!state.showGridCoords || !state.cursorPos || state.isPlaying) {
+  const isSymDragging = Boolean(state.symmetryDragTarget || state.activeSymmetryRulerDrag);
+  if ((!state.showGridCoords && !isSymDragging) || (!state.cursorPos && !isSymDragging) || state.isPlaying) {
     if (overlay.style.display !== "none") overlay.style.display = "none";
     return;
   }
@@ -37,18 +38,26 @@ export function renderGridCoordsOverlay() {
   const mode = state.tiledMode || "none";
   const tilesX = mode === "x" || mode === "both" ? 3 : 1;
   const tilesY = mode === "y" || mode === "both" ? 3 : 1;
+  const centerTx = mode === "x" || mode === "both" ? 1 : 0;
+  const centerTy = mode === "y" || mode === "both" ? 1 : 0;
   const totalCols = w * tilesX;
   const totalRows = h * tilesY;
 
-  const { x, y } = state.cursorPos;
-  if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x >= totalCols || y < 0 || y >= totalRows) {
+  let x = state.cursorPos?.x ?? 0;
+  let y = state.cursorPos?.y ?? 0;
+  let symPivot = null;
+  if (isSymDragging) {
+    symPivot = getSymmetryPivot(w, h);
+    x = centerTx * w + symPivot.axisX;
+    y = centerTy * h + symPivot.axisY;
+  } else if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || x >= totalCols || y < 0 || y >= totalRows) {
     if (overlay.style.display !== "none") overlay.style.display = "none";
     return;
   }
 
   const cfg = state.gridCoordsConfig || {};
-  const showGuides = cfg.showGuides !== false;
-  const showBadge = cfg.showBadge !== false;
+  const showGuides = !isSymDragging && cfg.showGuides !== false;
+  const showBadge = isSymDragging || cfg.showBadge !== false;
   if (!showGuides && !showBadge) {
     if (overlay.style.display !== "none") overlay.style.display = "none";
     return;
@@ -61,7 +70,15 @@ export function renderGridCoordsOverlay() {
   const badgeEl = overlay.querySelector(".grid-coords-badge");
   if (!colEl || !rowEl || !badgeEl) return;
 
-  const [r, g, b] = hexToRgbTuple(cfg.color);
+  const isLightTheme =
+    Boolean(state.isLightTheme) ||
+    document.body?.classList.contains("theme-light") ||
+    document.body?.classList.contains("theme-win98");
+  const effectiveColor =
+    cfg.autoColor !== false
+      ? (isLightTheme ? "#030f14" : "#38bdf8")
+      : cfg.color;
+  const [r, g, b] = hexToRgbTuple(effectiveColor);
   const fillAlpha = Math.max(0.05, Math.min(0.6, Number(cfg.opacity ?? 0.14) || 0.14));
   const lineAlpha = Math.min(0.95, Math.max(0.28, fillAlpha * 2.6));
   const fillCss = `rgba(${r}, ${g}, ${b}, ${fillAlpha.toFixed(3)})`;
@@ -88,9 +105,9 @@ export function renderGridCoordsOverlay() {
 
   badgeEl.style.display = showBadge ? "block" : "none";
   if (showBadge) {
-    const localX = ((x % w) + w) % w;
-    const localY = ((y % h) + h) % h;
-    const label = `X:${localX} Y:${localY}`;
+    const label = symPivot
+      ? `X:${symPivot.axisX} Y:${symPivot.axisY}`
+      : `X:${((x % w) + w) % w} Y:${((y % h) + h) % h}`;
     if (badgeEl.textContent !== label) badgeEl.textContent = label;
     badgeEl.style.borderColor = `rgba(${r}, ${g}, ${b}, ${Math.min(0.95, lineAlpha + 0.15).toFixed(3)})`;
 

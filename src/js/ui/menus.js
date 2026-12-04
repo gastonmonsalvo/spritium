@@ -6,6 +6,7 @@ import { refreshIcons } from "./status.js";
 import { i18n } from "../i18n/I18nService.js";
 import { resetWin98EasterEggClicks } from "./theme.js";
 import { syncActionAvailability } from "./actionAvailability.js";
+import { isMobileViewport } from "./viewport.js";
 
 /** Abre el modal de atajos de teclado y refresca sus íconos. */
 export function openHelpModal() {
@@ -91,24 +92,43 @@ export function setupCustomSelects() {
       });
     };
 
+    const appendOptionBtn = (opt) => {
+      if (opt.dataset?.dividerBefore === "true") {
+        const divider = document.createElement("div");
+        divider.className = "custom-select-divider";
+        menu.appendChild(divider);
+      }
+      const optBtn = document.createElement("button");
+      optBtn.type = "button";
+      optBtn.className = "custom-select-option";
+      optBtn.dataset.value = opt.value;
+      optBtn.textContent = opt.textContent;
+      optBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (sel.value !== opt.value) {
+          nativeValueDesc.set.call(sel, opt.value);
+          sel.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        syncView();
+        wrapper.classList.remove("open");
+      });
+      menu.appendChild(optBtn);
+    };
+
     const rebuildOptions = () => {
       menu.innerHTML = "";
-      Array.from(sel.options).forEach((opt) => {
-        const optBtn = document.createElement("button");
-        optBtn.type = "button";
-        optBtn.className = "custom-select-option";
-        optBtn.dataset.value = opt.value;
-        optBtn.textContent = opt.textContent;
-        optBtn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          if (sel.value !== opt.value) {
-            nativeValueDesc.set.call(sel, opt.value);
-            sel.dispatchEvent(new Event("change", { bubbles: true }));
-          }
-          syncView();
-          wrapper.classList.remove("open");
-        });
-        menu.appendChild(optBtn);
+      Array.from(sel.children).forEach((child) => {
+        if (child.tagName === "OPTGROUP") {
+          const groupLabel = document.createElement("div");
+          groupLabel.className = "custom-select-group";
+          groupLabel.textContent = child.getAttribute("label") || "";
+          menu.appendChild(groupLabel);
+          Array.from(child.children).forEach((opt) => {
+            if (opt.tagName === "OPTION") appendOptionBtn(opt);
+          });
+        } else if (child.tagName === "OPTION") {
+          appendOptionBtn(child);
+        }
       });
       syncView();
     };
@@ -170,35 +190,6 @@ export function setupTopMenu() {
     topMenu.querySelectorAll(".menu-submenu-item.submenu-open").forEach((s) => s.classList.remove("submenu-open"));
   };
 
-  topMenu.querySelectorAll(".menu-submenu-item").forEach((subItem) => {
-    const subMenu = /** @type {HTMLElement | null} */ (subItem.querySelector(":scope > .menu-submenu"));
-    const triggerBtn = subItem.querySelector(":scope > .menu-action");
-    const fitSubmenu = () => {
-      if (!subMenu) return;
-      subMenu.classList.remove("submenu-flip-left");
-      const vw = typeof window !== "undefined" ? window.innerWidth : 0;
-      if (!vw || vw <= 860) return;
-      const r = subMenu.getBoundingClientRect();
-      if (r.right > vw - 8) subMenu.classList.add("submenu-flip-left");
-    };
-    subItem.addEventListener("mouseenter", fitSubmenu);
-    subItem.addEventListener("focusin", fitSubmenu);
-    triggerBtn?.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const isMobile = typeof window !== "undefined" && window.innerWidth <= 860;
-      if (isMobile) {
-        subItem.classList.toggle("submenu-open");
-      } else {
-        topMenu.querySelectorAll(".menu-submenu-item.submenu-open").forEach((s) => {
-          if (s !== subItem) s.classList.remove("submenu-open");
-        });
-        subItem.classList.add("submenu-open");
-        fitSubmenu();
-      }
-    });
-  });
-
   const syncDropdownScrollHints = (dropdown) => {
     if (!dropdown) return;
     const canScroll = dropdown.scrollHeight > dropdown.clientHeight + 4;
@@ -209,6 +200,53 @@ export function setupTopMenu() {
     );
   };
 
+  topMenu.querySelectorAll(".menu-submenu-item").forEach((subItem) => {
+    const subMenu = /** @type {HTMLElement | null} */ (subItem.querySelector(":scope > .menu-submenu"));
+    const triggerBtn = subItem.querySelector(":scope > .menu-action");
+    subMenu?.addEventListener("scroll", () => syncDropdownScrollHints(subMenu), { passive: true });
+    const fitSubmenu = () => {
+      if (!subMenu) return;
+      subMenu.classList.remove("submenu-flip-left");
+      subMenu.style.top = "";
+      const vw = typeof window !== "undefined" ? window.innerWidth : 0;
+      const vh = typeof window !== "undefined" ? window.innerHeight : 0;
+      if (vw && !isMobileViewport(vw)) {
+        const r = subMenu.getBoundingClientRect();
+        if (r.right > vw - 8) subMenu.classList.add("submenu-flip-left");
+        if (vh && r.bottom > vh - 10) {
+          const shiftUp = Math.min(r.top - 8, r.bottom - (vh - 10));
+          if (shiftUp > 0) subMenu.style.top = `${Math.round(-4 - shiftUp)}px`;
+        }
+      }
+      syncDropdownScrollHints(subMenu);
+    };
+    subItem.addEventListener("mouseenter", fitSubmenu);
+    subItem.addEventListener("focusin", fitSubmenu);
+    triggerBtn?.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const isMobile = isMobileViewport();
+      if (isMobile) {
+        const willOpen = !subItem.classList.contains("submenu-open");
+        const parentContainer = subItem.parentElement;
+        if (willOpen && parentContainer) {
+          parentContainer.querySelectorAll(":scope > .menu-submenu-item.submenu-open").forEach((sibling) => {
+            if (sibling !== subItem) sibling.classList.remove("submenu-open");
+          });
+        }
+        subItem.classList.toggle("submenu-open", willOpen);
+        const parentDropdown = /** @type {HTMLElement | null} */ (subItem.closest(".menu-dropdown"));
+        syncDropdownScrollHints(parentDropdown || subMenu);
+      } else {
+        topMenu.querySelectorAll(".menu-submenu-item.submenu-open").forEach((s) => {
+          if (s !== subItem && !s.contains(subItem)) s.classList.remove("submenu-open");
+        });
+        subItem.classList.add("submenu-open");
+        fitSubmenu();
+      }
+    });
+  });
+
   items.forEach((item) => {
     const dropdown = /** @type {HTMLElement | null} */ (item.querySelector(".menu-dropdown"));
     dropdown?.addEventListener("scroll", () => syncDropdownScrollHints(dropdown), { passive: true });
@@ -217,13 +255,29 @@ export function setupTopMenu() {
   const fitDropdownInViewport = (item) => {
     const dropdown = /** @type {HTMLElement | null} */ (item.querySelector(".menu-dropdown"));
     if (!dropdown) return;
+    dropdown.style.top = "";
     dropdown.style.left = "";
     dropdown.style.right = "";
+    dropdown.style.maxHeight = "";
     dropdown.style.transform = "";
     dropdown.scrollTop = 0;
 
     const vw = typeof window !== "undefined" ? window.innerWidth : 0;
-    if (vw) {
+    const vh = typeof window !== "undefined" ? window.innerHeight : 0;
+    if (vw && isMobileViewport(vw)) {
+      const margin = 8;
+      const triggerRect = item.querySelector(".menu-trigger")?.getBoundingClientRect();
+      const top = triggerRect ? Math.round(triggerRect.bottom + 4) : 44;
+      dropdown.style.top = `${top}px`;
+      if (vh) {
+        dropdown.style.maxHeight = `${Math.max(180, Math.floor(vh - top - 62))}px`;
+      }
+      const ddRect = dropdown.getBoundingClientRect();
+      const idealLeft = triggerRect ? triggerRect.left : margin;
+      const clampedLeft = Math.max(margin, Math.min(vw - ddRect.width - margin, idealLeft));
+      dropdown.style.left = `${Math.round(clampedLeft)}px`;
+      dropdown.style.right = "auto";
+    } else if (vw) {
       const margin = 8;
       let rect = dropdown.getBoundingClientRect();
       if (rect.right > vw - margin) {
@@ -253,13 +307,19 @@ export function setupTopMenu() {
       }
     });
 
-    item.addEventListener("mouseenter", () => {
+    item.addEventListener("pointerenter", (e) => {
+      if (e.pointerType !== "mouse" || isMobileViewport()) return;
       if (items.some((other) => other !== item && other.classList.contains("open"))) {
         closeAll();
         item.classList.add("open");
         fitDropdownInViewport(item);
       }
     });
+  });
+
+  window.addEventListener("resize", () => {
+    const openItem = items.find((item) => item.classList.contains("open"));
+    if (openItem) fitDropdownInViewport(openItem);
   });
 
   topMenu.querySelectorAll('.menu-action:not([aria-haspopup="true"])').forEach((btn) => {

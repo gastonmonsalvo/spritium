@@ -1,8 +1,76 @@
+/* --- TOOLBAR DE VISTA Y REDIMENSIONADO DE PALETA --- */
+.palette-view-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.palette-view-toolbar select,
+.palette-view-toolbar .custom-select {
+  flex: 1;
+  min-width: 0;
+  font-size: 10.5px;
+}
+
+.palette-view-toolbar select {
+  padding: 3px 5px;
+}
+
+.palette-view-toolbar .custom-select-trigger {
+  padding: 3px 6px;
+  font-size: 10.5px;
+}
+
+.palette-icon-btn {
+  padding: 3px 6px;
+  flex-shrink: 0;
+}
+
+.palette-size-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.palette-size-btn {
+  padding: 3px 5px;
+  font-size: 9.5px;
+  font-weight: 600;
+  min-width: 20px;
+}
+
+.palette-box-resizer {
+  height: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: ns-resize;
+  touch-action: none;
+  margin-top: -2px;
+  margin-bottom: -2px;
+}
+
+.palette-box-resizer span {
+  width: 34px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--border-subtle);
+  transition: background 0.15s ease, width 0.15s ease;
+}
+
+.palette-box-resizer:hover span,
+.palette-box-resizer.dragging span {
+  background: var(--accent-secondary);
+  width: 48px;
+}
+
 /* --- SWATCHES DE PALETAS --- */
 #palette-bar,
 #custom-palette-bar {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(22px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(calc(var(--palette-swatch-size, 22px) * var(--ui-scale-factor, 1)), 1fr));
   gap: 4px;
   width: 100%;
   min-width: 0;
@@ -10,15 +78,20 @@
   padding: 6px;
   border-radius: 6px;
   border: 1px solid var(--border-subtle);
-  max-height: 156px;
+  max-height: calc(var(--palette-box-height, 156px) * var(--ui-scale-factor, 1));
   overflow-y: auto;
   overflow-x: hidden;
   align-content: start;
   flex-shrink: 0;
 }
 
+#palette-bar.has-custom-height {
+  height: calc(var(--palette-box-height, 156px) * var(--ui-scale-factor, 1));
+  max-height: calc(var(--palette-box-height, 156px) * var(--ui-scale-factor, 1));
+}
+
 #custom-palette-bar {
-  max-height: 104px;
+  max-height: calc(104px * var(--ui-scale-factor, 1));
 }
 
 .palette-empty-hint {

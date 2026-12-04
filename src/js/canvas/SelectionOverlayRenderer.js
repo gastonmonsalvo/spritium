@@ -6,16 +6,47 @@
 
 import { state } from "../core/state.js";
 
-function drawMaskFillSpans(ctx, cellSize, x, y, w, h, mask) {
-  ctx.fillStyle = "rgba(59, 130, 246, 0.16)";
+const maskFillPathCache = new WeakMap();
+
+function getCachedMaskFillPath(cellSize, x, y, w, h, mask) {
+  const cached = maskFillPathCache.get(mask);
+  if (cached && cached.cellSize === cellSize && cached.x === x && cached.y === y && cached.w === w && cached.h === h) {
+    return cached.path;
+  }
+  const path = new Path2D();
   for (let r = 0; r < h; r++) {
     const py = Math.floor((y + r) * cellSize);
     const py2 = Math.floor((y + r + 1) * cellSize);
+    const rowOff = r * w;
     let c = 0;
     while (c < w) {
-      if (mask[r * w + c] !== 1) { c++; continue; }
+      if (mask[rowOff + c] !== 1) { c++; continue; }
       const startC = c;
-      while (c < w && mask[r * w + c] === 1) c++;
+      while (c < w && mask[rowOff + c] === 1) c++;
+      const px = Math.floor((x + startC) * cellSize);
+      const px2 = Math.floor((x + c) * cellSize);
+      path.rect(px, py, px2 - px, py2 - py);
+    }
+  }
+  maskFillPathCache.set(mask, { cellSize, x, y, w, h, path });
+  return path;
+}
+
+function drawMaskFillSpans(ctx, cellSize, x, y, w, h, mask) {
+  ctx.fillStyle = "rgba(59, 130, 246, 0.16)";
+  if (typeof Path2D !== "undefined") {
+    ctx.fill(getCachedMaskFillPath(cellSize, x, y, w, h, mask));
+    return;
+  }
+  for (let r = 0; r < h; r++) {
+    const py = Math.floor((y + r) * cellSize);
+    const py2 = Math.floor((y + r + 1) * cellSize);
+    const rowOff = r * w;
+    let c = 0;
+    while (c < w) {
+      if (mask[rowOff + c] !== 1) { c++; continue; }
+      const startC = c;
+      while (c < w && mask[rowOff + c] === 1) c++;
       const px = Math.floor((x + startC) * cellSize);
       const px2 = Math.floor((x + c) * cellSize);
       ctx.fillRect(px, py, px2 - px, py2 - py);
@@ -73,6 +104,20 @@ function traceMaskVerticalEdges(ctx, cellSize, x, y, w, h, mask) {
   }
 }
 
+const maskEdgePathCache = new WeakMap();
+
+function getCachedMaskEdgePath(cellSize, x, y, w, h, mask) {
+  let cached = maskEdgePathCache.get(mask);
+  if (cached && cached.cellSize === cellSize && cached.x === x && cached.y === y && cached.w === w && cached.h === h) {
+    return cached.path;
+  }
+  const path = new Path2D();
+  traceMaskHorizontalEdges(path, cellSize, x, y, w, h, mask);
+  traceMaskVerticalEdges(path, cellSize, x, y, w, h, mask);
+  maskEdgePathCache.set(mask, { cellSize, x, y, w, h, path });
+  return path;
+}
+
 /**
  * Dibuja el borde animado (Marching Ants) de la selección activa.
  * @param {CanvasRenderingContext2D} ctx
@@ -86,17 +131,27 @@ export function drawSelectionOverlay(ctx, cellSize, dashOffset = 0) {
 
   if (mask) {
     drawMaskFillSpans(ctx, cellSize, x, y, w, h, mask);
-    ctx.beginPath();
-    traceMaskHorizontalEdges(ctx, cellSize, x, y, w, h, mask);
-    traceMaskVerticalEdges(ctx, cellSize, x, y, w, h, mask);
     ctx.lineWidth = 1.5;
     ctx.setLineDash([4, 4]);
-    ctx.lineDashOffset = -dashOffset;
-    ctx.strokeStyle = "#ffffff";
-    ctx.stroke();
-    ctx.lineDashOffset = -dashOffset + 4;
-    ctx.strokeStyle = "#09090b";
-    ctx.stroke();
+    if (typeof Path2D !== "undefined") {
+      const edgePath = getCachedMaskEdgePath(cellSize, x, y, w, h, mask);
+      ctx.lineDashOffset = -dashOffset;
+      ctx.strokeStyle = "#ffffff";
+      ctx.stroke(edgePath);
+      ctx.lineDashOffset = -dashOffset + 4;
+      ctx.strokeStyle = "#09090b";
+      ctx.stroke(edgePath);
+    } else {
+      ctx.beginPath();
+      traceMaskHorizontalEdges(ctx, cellSize, x, y, w, h, mask);
+      traceMaskVerticalEdges(ctx, cellSize, x, y, w, h, mask);
+      ctx.lineDashOffset = -dashOffset;
+      ctx.strokeStyle = "#ffffff";
+      ctx.stroke();
+      ctx.lineDashOffset = -dashOffset + 4;
+      ctx.strokeStyle = "#09090b";
+      ctx.stroke();
+    }
     ctx.restore();
     return;
   }
@@ -274,6 +329,83 @@ export function drawPolygonPreview(ctx, cellSize, preview) {
     ctx.fillStyle = idx === 0 ? "#22c55e" : "#38bdf8";
     ctx.fillRect(px - 2.5, py - 2.5, 5, 5);
   });
+
+  ctx.restore();
+}
+
+/**
+ * Dibuja los nodos de anclaje (cuadrados), manejadores Bézier in/out (círculos) y brazos
+ * tangentes de la Curva Vectorial activa sobre el overlay.
+ * @param {CanvasRenderingContext2D} ctx
+ * @param {number} cellSize
+ * @param {number} zoom
+ * @param {{ nodes?: Array<{x:number,y:number,inX:number,inY:number,outX:number,outY:number,mode:string}>, closed?: boolean, selectedIndex?: number, hoverTarget?: any } | null} preview
+ */
+export function drawVectorCurveOverlay(ctx, cellSize, zoom, preview) {
+  const nodes = preview?.nodes;
+  if (!nodes || nodes.length === 0) return;
+  const invZ = 1 / Math.max(0.25, Number(zoom) || 1);
+  const sel = Number.isInteger(preview.selectedIndex) ? preview.selectedIndex : -1;
+  const hover = preview.hoverTarget || null;
+
+  ctx.save();
+  ctx.setLineDash([]);
+
+  // 1. Brazos tangentes y círculos de handles in/out
+  const handleR = Math.max(3, 4 * invZ);
+  ctx.lineWidth = Math.max(1, 1.25 * invZ);
+  for (let i = 0; i < nodes.length; i++) {
+    const nd = nodes[i];
+    const ax = (nd.x + 0.5) * cellSize;
+    const ay = (nd.y + 0.5) * cellSize;
+    const isSel = i === sel;
+    for (const which of /** @type {const} */ (["in", "out"])) {
+      const hxGrid = which === "out" ? nd.outX : nd.inX;
+      const hyGrid = which === "out" ? nd.outY : nd.inY;
+      if (Math.hypot(hxGrid - nd.x, hyGrid - nd.y) < 0.05) continue;
+      const hx = (hxGrid + 0.5) * cellSize;
+      const hy = (hyGrid + 0.5) * cellSize;
+      const isHoverHandle = hover?.kind === "handle" && hover.nodeIndex === i && hover.handleType === which;
+
+      ctx.strokeStyle = isSel || isHoverHandle ? "rgba(56, 189, 248, 0.95)" : "rgba(56, 189, 248, 0.5)";
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(hx, hy);
+      ctx.stroke();
+
+      ctx.fillStyle = isHoverHandle ? "#fbbf24" : "#f59e0b";
+      ctx.strokeStyle = "#09090b";
+      ctx.beginPath();
+      ctx.arc(hx, hy, isHoverHandle ? handleR * 1.2 : handleR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  // 2. Anclas fijas (cuadrados) y anillo verde de cierre en nodo 0
+  const anchorSz = Math.max(5.5, 7 * invZ);
+  for (let i = 0; i < nodes.length; i++) {
+    const nd = nodes[i];
+    const ax = (nd.x + 0.5) * cellSize;
+    const ay = (nd.y + 0.5) * cellSize;
+    const isSel = i === sel;
+    const isHoverAnchor = hover?.kind === "anchor" && hover.nodeIndex === i;
+
+    if (i === 0 && nodes.length >= 3 && !preview.closed && isHoverAnchor) {
+      ctx.strokeStyle = "#22c55e";
+      ctx.lineWidth = Math.max(1.5, 2 * invZ);
+      ctx.beginPath();
+      ctx.arc(ax, ay, Math.max(6, anchorSz * 1.15), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.fillStyle = isSel ? "#38bdf8" : i === 0 ? "#22c55e" : "#ffffff";
+    ctx.strokeStyle = "#09090b";
+    ctx.lineWidth = Math.max(1, 1.25 * invZ);
+    const sz = isHoverAnchor ? anchorSz * 1.2 : anchorSz;
+    ctx.fillRect(ax - sz / 2, ay - sz / 2, sz, sz);
+    ctx.strokeRect(ax - sz / 2, ay - sz / 2, sz, sz);
+  }
 
   ctx.restore();
 }

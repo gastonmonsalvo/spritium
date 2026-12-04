@@ -1,6 +1,6 @@
 {
   "name": "spritium",
-  "version": "0.9.0-beta.7",
+  "version": "0.9.0-beta.8",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -8,6 +8,8 @@
     "test": "npm run test:unit && npm run test:smoke",
     "test:smoke": "node scripts/tests/smoke-test.mjs",
     "test:unit": "vitest run scripts/tests/unit --exclude \"**/private_backup/**\"",
+    "test:coverage": "vitest run scripts/tests/unit --coverage",
+    "test:e2e": "playwright test -c scripts/tests/e2e/playwright.config.mjs",
     "test:watch": "vitest scripts/tests/unit --exclude \"**/private_backup/**\"",
     "test:ui": "vitest --ui scripts/tests/unit --exclude \"**/private_backup/**\"",
     "test:core": "vitest run scripts/tests/unit/core --exclude \"**/private_backup/**\"",
@@ -16,9 +18,12 @@
     "test:schemas": "vitest run scripts/tests/unit/schemas --exclude \"**/private_backup/**\""
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@stryker-mutator/core": "^10.1.1",
     "@stryker-mutator/vitest-runner": "^10.1.1",
+    "@vitest/coverage-v8": "^5.1.2",
     "@vitest/ui": "^5.1.1",
+    "fast-check": "^4.11.0",
     "vitest": "^5.1.1"
   }
 }

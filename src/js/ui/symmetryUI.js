@@ -3,6 +3,7 @@
  */
 
 import { state, getGridDims, isSymmetryActive, getSymmetryPivot } from "../core/state.js";
+import { computeSymmetryAxisUpdate } from "../canvas/symmetryDragCore.js";
 import { renderAll } from "../canvas/canvas.js";
 import { setStatus } from "./status.js";
 import { syncViewTogglesUI } from "./preferences.js";
@@ -193,6 +194,47 @@ export function applySymmetryAxisFromCanvasPoint(rawX, rawY) {
   if (state.mirrorV || isRadial) {
     state.symmetryAxisY = snapCoord(rawY, h);
   }
+  syncSymmetryControlsUI();
+  renderAll();
+}
+
+/**
+ * Actualiza los ejes de simetría durante un arrastre dirigido (`x`, `y` o `pivot`)
+ * preservando el offset del agarre y aplicando snap entero con `Shift`.
+ * @param {{ rawX: number, rawY: number, target?: "x" | "y" | "pivot", grabDx?: number, grabDy?: number, snapInteger?: boolean }} params
+ */
+export function applySymmetryAxisDragUpdate({
+  rawX,
+  rawY,
+  target = "pivot",
+  grabDx = 0,
+  grabDy = 0,
+  snapInteger = false,
+}) {
+  const { w, h } = getGridDims();
+  const { axisX: curX, axisY: curY } = getSymmetryPivot(w, h);
+  const { axisX, axisY } = computeSymmetryAxisUpdate({
+    rawX,
+    rawY,
+    target,
+    grabDx,
+    grabDy,
+    gridW: w,
+    gridH: h,
+    centerMode: state.symmetryCenterMode === "pixel" ? "pixel" : "between",
+    snapInteger,
+    currentAxisX: curX,
+    currentAxisY: curY,
+  });
+
+  const isRadial =
+    state.mirrorRadial === "rot90" ||
+    state.mirrorRadial === "oct45" ||
+    state.mirrorDiagMain ||
+    state.mirrorDiagAnti;
+  if (state.mirrorH || isRadial) state.symmetryAxisX = axisX;
+  if (state.mirrorV || isRadial) state.symmetryAxisY = axisY;
+
   syncSymmetryControlsUI();
   renderAll();
 }

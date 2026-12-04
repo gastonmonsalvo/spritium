@@ -170,6 +170,11 @@ export function initFlightRecorder() {
   }
 }
 
+/**
+ * Construye el reporte diagnóstico completo del entorno, estado compacto, breadcrumbs y errores capturados.
+ * @param {{ includeBreadcrumbs?: boolean, includeErrors?: boolean }} [options]
+ * @returns {Object}
+ */
 export function buildDiagnosticReport({ includeBreadcrumbs = true, includeErrors = true } = {}) {
   const nav = typeof navigator !== "undefined" ? navigator : null;
   const win = typeof window !== "undefined" ? window : null;

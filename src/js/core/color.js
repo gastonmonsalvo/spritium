@@ -190,11 +190,12 @@ export function quantizeGrid(
   const ditherFn = DITHER_STRATEGIES[mode];
   const useDither = mode !== "none";
 
-  const size = sourceGrid.length;
-  const newGrid = Array.from({ length: size }, (_, y) => {
-    const row = new Array(size);
-    const srcRow = sourceGrid[y];
-    for (let x = 0; x < size; x++) {
+  const h = sourceGrid.length;
+  const newGrid = Array.from({ length: h }, (_, y) => {
+    const srcRow = sourceGrid[y] || [];
+    const w = srcRow.length;
+    const row = new Array(w);
+    for (let x = 0; x < w; x++) {
       const oldIdx = srcRow[x];
       if (oldIdx === 0) {
         row[x] = 0;
@@ -238,6 +239,118 @@ export function hasPaintedPixels(grid) {
   return false;
 }
 
+let shadingCacheSig = "";
+let shadingCacheMaxIdx = 0;
+let shadingCacheEntries = null; // { indices: Int32Array, L: Float64Array, a: Float64Array, b: Float64Array, len: number }
+let shadingLutUp = null;
+let shadingLutDown = null;
+
+function buildShadingPaletteSignature(paletteMap) {
+  if (!paletteMap || typeof paletteMap !== "object") return "";
+  const keys = Object.keys(paletteMap);
+  let sig = `${keys.length}|`;
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    const v = paletteMap[k];
+    if (v) sig += `${k}:${v};`;
+  }
+  return sig;
+}
+
+function ensureShadingPaletteCache(paletteMap) {
+  const sig = buildShadingPaletteSignature(paletteMap);
+  if (sig === shadingCacheSig && shadingCacheEntries) return;
+  shadingCacheSig = sig;
+  shadingLutUp = null;
+  shadingLutDown = null;
+
+  const keys = paletteMap ? Object.keys(paletteMap) : [];
+  const idxList = [];
+  const lList = [];
+  const aList = [];
+  const bList = [];
+  let maxIdx = 0;
+
+  for (let i = 0; i < keys.length; i++) {
+    const idx = Number(keys[i]);
+    const col = paletteMap[keys[i]];
+    if (!Number.isInteger(idx) || idx <= 0 || !col) continue;
+    const rgb = parseColorToRgb(col);
+    if (!rgb) continue;
+    const [L, a, b] = rgbToOklab(rgb[0], rgb[1], rgb[2]);
+    idxList.push(idx);
+    lList.push(L);
+    aList.push(a);
+    bList.push(b);
+    if (idx > maxIdx) maxIdx = idx;
+  }
+
+  shadingCacheMaxIdx = maxIdx;
+  shadingCacheEntries = {
+    indices: Int32Array.from(idxList),
+    L: Float64Array.from(lList),
+    a: Float64Array.from(aList),
+    b: Float64Array.from(bList),
+    len: idxList.length,
+  };
+}
+
+/**
+ * Limpia la caché interna de tablas LUT de Shading OKLab.
+ */
+export function clearShadingLutCache() {
+  shadingCacheSig = "";
+  shadingCacheMaxIdx = 0;
+  shadingCacheEntries = null;
+  shadingLutUp = null;
+  shadingLutDown = null;
+}
+
+/**
+ * Devuelve una tabla LUT precomputada `Int32Array` (`lut[idx] -> nextIdx`) para Shading OKLab
+ * en la dirección dada (`+1` iluminar, `-1` oscurecer), cacheada por firma de `paletteMap`.
+ * @param {Record<number, string|null>} paletteMap
+ * @param {1|-1} direction
+ * @returns {Int32Array}
+ */
+export function getShadingLut(paletteMap, direction) {
+  ensureShadingPaletteCache(paletteMap);
+  const isUp = direction > 0;
+  if (isUp && shadingLutUp) return shadingLutUp;
+  if (!isUp && shadingLutDown) return shadingLutDown;
+
+  const lut = new Int32Array(shadingCacheMaxIdx + 1);
+  for (let i = 0; i <= shadingCacheMaxIdx; i++) lut[i] = i;
+
+  const { indices, L, a, b, len } = shadingCacheEntries;
+  for (let i = 0; i < len; i++) {
+    const curIdx = indices[i];
+    const curL = L[i];
+    const curA = a[i];
+    const curB = b[i];
+    let bestIdx = curIdx;
+    let bestScore = Infinity;
+
+    for (let j = 0; j < len; j++) {
+      if (j === i) continue;
+      const dL = L[j] - curL;
+      if (isUp ? dL <= 0.025 : dL >= -0.025) continue;
+      const da = a[j] - curA;
+      const db = b[j] - curB;
+      const score = (da * da + db * db) * 4.0 + Math.abs(dL);
+      if (score < bestScore) {
+        bestScore = score;
+        bestIdx = indices[j];
+      }
+    }
+    lut[curIdx] = bestIdx;
+  }
+
+  if (isUp) shadingLutUp = lut;
+  else shadingLutDown = lut;
+  return lut;
+}
+
 /**
  * Busca el siguiente índice más claro (+1) u oscuro (-1) dentro de `paletteMap`
  * preservando matiz/croma en el espacio perceptual OKLab (Shading Mode).
@@ -248,34 +361,8 @@ export function hasPaintedPixels(grid) {
  */
 export function findShadedColorIndex(currentIdx, paletteMap, direction) {
   if (!currentIdx || !paletteMap?.[currentIdx]) return currentIdx;
-  const curRgb = parseColorToRgb(paletteMap[currentIdx]);
-  if (!curRgb) return currentIdx;
-  const [curL, curA, curB] = rgbToOklab(curRgb[0], curRgb[1], curRgb[2]);
-
-  let bestIdx = currentIdx;
-  let bestScore = Infinity;
-
-  for (const [idxStr, col] of Object.entries(paletteMap)) {
-    const idx = Number(idxStr);
-    if (idx === 0 || idx === currentIdx || !col) continue;
-    const rgb = parseColorToRgb(col);
-    if (!rgb) continue;
-    const [L, a, b] = rgbToOklab(rgb[0], rgb[1], rgb[2]);
-
-    const dL = L - curL;
-    if (direction > 0 && dL <= 0.025) continue;
-    if (direction < 0 && dL >= -0.025) continue;
-
-    // Penaliza saltos grandes de luminancia y prioriza cercanía de matiz (a, b)
-    const chromaDistSq = (a - curA) ** 2 + (b - curB) ** 2;
-    const score = chromaDistSq * 4.0 + Math.abs(dL);
-    if (score < bestScore) {
-      bestScore = score;
-      bestIdx = idx;
-    }
-  }
-
-  return bestIdx;
+  const lut = getShadingLut(paletteMap, direction);
+  return currentIdx >= 0 && currentIdx < lut.length ? lut[currentIdx] : currentIdx;
 }
 
 /**

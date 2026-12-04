@@ -2,13 +2,25 @@
  * toolStrategies.js: Patrón Strategy ({ onDown, onMove, onUp }) para las herramientas del lienzo.
  */
 
-import { state, pushLayerState, cloneGrid, getGridDims, isSymmetryActive, getSymmetryPoints } from "../core/state.js";
-import { renderAll, zoomAtClientPoint } from "../canvas/canvas.js";
+import { state, pushLayerState, commitLayerHistoryDelta, cloneGrid, getGridDims, isSymmetryActive, getSymmetryPoints, getSymmetryTransforms, forEachSymmetryPoint } from "../core/state.js";
+import { renderAll, zoomAtClientPoint, markActiveLayerDirtyPixel, markActiveLayerDirtyRect } from "../canvas/canvas.js";
+import {
+  createTileSnapshotSession,
+  backupSymmetryBox,
+  restoreSessionDirty,
+  resetTileSnapshotSession,
+} from "./previewPatchCore.js";
+import { createPixelPerfectSession, stepPixelPerfectSession } from "./pixelPerfectCore.js";
+import { wrapCoordX, wrapCoordY } from "./selectionOps.js";
+import { getBrushShapeOffsets } from "./customBrushCore.js";
+import { isCoarsePointer } from "../ui/viewport.js";
 import {
   applyToolAt,
   pickColorAt,
   plotWithMirror,
   plotBrushWithMirror,
+  plotBrushPathWithMirror,
+  isActiveCustomBrushDrawing,
   traceBresenhamPoints,
   removeConnectedColor,
   replaceColorInActiveLayer,
@@ -18,6 +30,7 @@ import {
   applyBlurAt,
   applyNoiseAt,
   applySprayAt,
+  isInsideSelection,
 } from "./tools.js";
 import {
   drawBresenhamLine,
@@ -29,7 +42,13 @@ import {
   drawPixelTriangle,
 } from "./shapes.js";
 import { translateFromSnapshot, computeSnappedDelta } from "./transforms.js";
-import { findShadedColorIndex } from "../core/color.js";
+import { getShadingLut } from "../core/color.js";
+import {
+  createShadingStrokeSession,
+  beginShadingStroke,
+  getDirectionalBrushDelta,
+  applyShadingCellsCore,
+} from "./shadingCore.js";
 import { setStatus, restorePreviousToolAfterEyedropper } from "../ui/index.js";
 import { highlightCurrentSwatch } from "../workspace/paletteManager.js";
 import {
@@ -38,6 +57,7 @@ import {
   cancelSelectionIfOutside,
   resolveStrokeColor,
   resolveShapeBox,
+  getActiveStampPad,
   createShapeStrategy,
   isPixelPerfectEnabled,
   filterPixelPerfectPoints,
@@ -50,21 +70,75 @@ import {
   magicSelectStrategy,
 } from "./selectionStrategies.js";
 import { createPolygonStrategy, createContourStrategy } from "./polygonStrategies.js";
+import { createVectorCurveStrategy } from "./vectorCurveStrategy.js";
 
 const strokeStrategy = (() => {
-  let ppBaseGrid = null;
-  let ppPoints = [];
+  let ppSession = null;
   let lastPt = null;
+  let pathBufCap = 512;
+  let pathBufX = new Int32Array(pathBufCap);
+  let pathBufY = new Int32Array(pathBufCap);
+  let pathBufLen = 0;
 
-  const appendInterpolated = (tx, ty) => {
-    const last = ppPoints[ppPoints.length - 1];
-    if (last.x === tx && last.y === ty) return false;
-    traceBresenhamPoints(last.x, last.y, tx, ty, (cx, cy) => {
-      if (cx !== last.x || cy !== last.y) {
-        ppPoints.push({ x: cx, y: cy });
+  const pushStrokePt = (px, py) => {
+    if (pathBufLen >= pathBufCap) {
+      pathBufCap *= 2;
+      const nx = new Int32Array(pathBufCap);
+      const ny = new Int32Array(pathBufCap);
+      nx.set(pathBufX);
+      ny.set(pathBufY);
+      pathBufX = nx;
+      pathBufY = ny;
+    }
+    pathBufX[pathBufLen] = px;
+    pathBufY[pathBufLen] = py;
+    pathBufLen += 1;
+  };
+
+  const paintPpPointSym = (px, py, colorIdx, gw, gh) => {
+    const tiled = state.tiledMode || "none";
+    const tileX = tiled === "x" || tiled === "both";
+    const tileY = tiled === "y" || tiled === "both";
+    const wx = wrapCoordX(px, gw);
+    const wy = wrapCoordY(py, gh);
+    forEachSymmetryPoint(wx, wy, gw, gh, (rawX, rawY) => {
+      const cx = tileX ? wrapCoordX(rawX, gw) : rawX;
+      const cy = tileY ? wrapCoordY(rawY, gh) : rawY;
+      if (cx < 0 || cx >= gw || cy < 0 || cy >= gh) return;
+      if (!isInsideSelection(cx, cy) || state.grid[cy]?.[cx] === undefined) return;
+      const flat = cy * gw + cx;
+      if (!ppSession.savedColors.has(flat)) {
+        ppSession.savedColors.set(flat, state.grid[cy][cx]);
+      }
+      ppSession.paintedCounts.set(flat, (ppSession.paintedCounts.get(flat) || 0) + 1);
+      state.grid[cy][cx] = colorIdx;
+      markActiveLayerDirtyPixel(cx, cy);
+    });
+  };
+
+  const unpaintPpPointSym = (px, py, gw, gh) => {
+    const tiled = state.tiledMode || "none";
+    const tileX = tiled === "x" || tiled === "both";
+    const tileY = tiled === "y" || tiled === "both";
+    const wx = wrapCoordX(px, gw);
+    const wy = wrapCoordY(py, gh);
+    forEachSymmetryPoint(wx, wy, gw, gh, (rawX, rawY) => {
+      const cx = tileX ? wrapCoordX(rawX, gw) : rawX;
+      const cy = tileY ? wrapCoordY(rawY, gh) : rawY;
+      if (cx < 0 || cx >= gw || cy < 0 || cy >= gh) return;
+      if (!isInsideSelection(cx, cy) || state.grid[cy]?.[cx] === undefined) return;
+      const flat = cy * gw + cx;
+      const nextCount = (ppSession.paintedCounts.get(flat) || 0) - 1;
+      if (nextCount <= 0) {
+        ppSession.paintedCounts.delete(flat);
+        if (ppSession.savedColors.has(flat)) {
+          state.grid[cy][cx] = ppSession.savedColors.get(flat);
+          markActiveLayerDirtyPixel(cx, cy);
+        }
+      } else {
+        ppSession.paintedCounts.set(flat, nextCount);
       }
     });
-    return true;
   };
 
   return {
@@ -88,39 +162,54 @@ const strokeStrategy = (() => {
         state.currentTool === "pencil" &&
         button === 0 &&
         isPixelPerfectEnabled() &&
-        (state.brushSize || 1) <= 1
+        (state.brushSize || 1) <= 1 &&
+        !state.activeCustomBrushId
       ) {
-        ppBaseGrid = cloneGrid(state.grid);
-        ppPoints = [{ x, y }];
-        lastPt = null;
-        plotWithMirror(x, y, state.currentColorIndex);
+        const { w: gw, h: gh } = getGridDims();
+        ppSession = createPixelPerfectSession(x, y);
+        lastPt = { x, y };
+        paintPpPointSym(x, y, state.currentColorIndex, gw, gh);
         state.isDirtySinceImport = true;
         renderAll();
         return;
       }
-      ppBaseGrid = null;
-      ppPoints = [];
+      ppSession = null;
+      if (state.currentTool === "pencil") {
+        const bSize = Math.max(1, Math.min(256, Math.round(Number(state.brushSize) || 1)));
+        const bStart = -Math.floor((bSize - 1) / 2);
+        state.patternAnchor = { x: x + bStart, y: y + bStart };
+      } else {
+        state.patternAnchor = null;
+      }
       lastPt = state.currentTool === "bucket" ? null : { x, y };
       applyToolAt(x, y, button === 2);
     },
     onMove({ x, y, button }) {
       if (state.currentTool === "bucket") return;
-      if (ppBaseGrid && ppPoints.length > 0 && button === 0) {
-        if (!appendInterpolated(x, y)) return;
-        const cleanPts = filterPixelPerfectPoints(ppPoints);
-        restoreActiveLayerFromSnapshot(ppBaseGrid);
-        for (const pt of cleanPts) {
-          plotWithMirror(pt.x, pt.y, state.currentColorIndex);
+      if (lastPt && lastPt.x === x && lastPt.y === y) return;
+      if (ppSession && button === 0) {
+        const { w: gw, h: gh } = getGridDims();
+        const col = state.currentColorIndex;
+        let changed = false;
+        traceBresenhamPoints(lastPt.x, lastPt.y, x, y, (cx, cy) => {
+          const step = stepPixelPerfectSession(ppSession, cx, cy);
+          if (step.skipped) return;
+          if (step.removed) unpaintPpPointSym(step.removed.x, step.removed.y, gw, gh);
+          if (step.added) paintPpPointSym(step.added.x, step.added.y, col, gw, gh);
+          changed = true;
+        });
+        lastPt = { x, y };
+        if (changed) {
+          state.isDirtySinceImport = true;
+          renderAll();
         }
-        state.isDirtySinceImport = true;
-        renderAll();
         return;
       }
       if (lastPt && (lastPt.x !== x || lastPt.y !== y)) {
         const col = resolveStrokeColor(button);
-        traceBresenhamPoints(lastPt.x, lastPt.y, x, y, (px, py) => {
-          plotBrushWithMirror(px, py, col, state.brushSize);
-        });
+        pathBufLen = 0;
+        traceBresenhamPoints(lastPt.x, lastPt.y, x, y, pushStrokePt);
+        plotBrushPathWithMirror(pathBufX, pathBufY, pathBufLen, col, state.brushSize);
         lastPt = { x, y };
         state.isDirtySinceImport = true;
         renderAll();
@@ -129,92 +218,195 @@ const strokeStrategy = (() => {
       applyToolAt(x, y, button === 2);
     },
     onUp() {
-      ppBaseGrid = null;
-      ppPoints = [];
+      ppSession = null;
       lastPt = null;
+      state.patternAnchor = null;
     },
   };
 })();
 
 const shadingStrategy = (() => {
-  let visited = new Set();
+  const strokeSession = createShadingStrokeSession(0, 0);
+  let lastPt = null;
+  let activeLut = null;
+  let activeTransforms = null;
+  let activeDelta = null;
+  let activeGw = 0;
+  let activeGh = 0;
+  let activeTileX = false;
+  let activeTileY = false;
 
-  const shadeAt = (x, y, button) => {
-    const key = `${x},${y}`;
-    if (visited.has(key)) return;
-    visited.add(key);
-
-    const curIdx = state.grid[y]?.[x];
-    if (!curIdx || curIdx === 0) return;
-
+  const prepareStrokeContext = (button) => {
+    const { w: gw, h: gh } = getGridDims();
+    const size = Math.max(1, Math.min(256, Math.round(Number(state.brushSize) || 1)));
     const dir = button === 2 ? -1 : 1;
-    const nextIdx = findShadedColorIndex(curIdx, state.paletteMap, dir);
-    if (nextIdx !== curIdx) {
-      plotWithMirror(x, y, nextIdx);
-      state.isDirtySinceImport = true;
-      renderAll();
+    const tiled = state.tiledMode || "none";
+    activeGw = gw;
+    activeGh = gh;
+    activeTileX = tiled === "x" || tiled === "both";
+    activeTileY = tiled === "y" || tiled === "both";
+    activeLut = getShadingLut(state.paletteMap, dir);
+    activeTransforms = getSymmetryTransforms(gw, gh);
+    activeDelta = getDirectionalBrushDelta(size, state.brushShape || "square");
+  };
+
+  const applyAt = (cx, cy, dxArr, dyArr) => {
+    const { changed, dirtyRects } = applyShadingCellsCore({
+      grid: state.grid,
+      gw: activeGw,
+      gh: activeGh,
+      cx,
+      cy,
+      dxArr,
+      dyArr,
+      transforms: activeTransforms,
+      lut: activeLut,
+      selection: state.selection,
+      tileX: activeTileX,
+      tileY: activeTileY,
+      session: strokeSession,
+    });
+    for (let i = 0; i < dirtyRects.length; i++) {
+      const r = dirtyRects[i];
+      markActiveLayerDirtyRect(r[0], r[1], r[2], r[3]);
     }
+    if (changed) state.isDirtySinceImport = true;
+    return changed;
   };
 
   return {
     onDown({ x, y, button }) {
       if (button !== 0 && button !== 2) return;
-      visited = new Set();
+      prepareStrokeContext(button);
+      beginShadingStroke(strokeSession, activeGw, activeGh);
+      lastPt = { x, y };
       pushLayerState();
-      shadeAt(x, y, button);
+      if (applyAt(x, y, activeDelta.fullDx, activeDelta.fullDy)) renderAll();
     },
     onMove({ x, y, button }) {
-      shadeAt(x, y, button);
+      if (!lastPt || !activeLut || !activeDelta) {
+        prepareStrokeContext(button);
+        beginShadingStroke(strokeSession, activeGw, activeGh);
+        lastPt = { x, y };
+        if (applyAt(x, y, activeDelta.fullDx, activeDelta.fullDy)) renderAll();
+        return;
+      }
+      let changed = false;
+      let prevX = lastPt.x;
+      let prevY = lastPt.y;
+      traceBresenhamPoints(prevX, prevY, x, y, (px, py) => {
+        const sx = px - prevX;
+        const sy = py - prevY;
+        if (sx === 0 && sy === 0) return;
+        const stepDelta =
+          sx >= -1 && sx <= 1 && sy >= -1 && sy <= 1
+            ? activeDelta.steps[(sx + 1) * 3 + (sy + 1)]
+            : { dx: activeDelta.fullDx, dy: activeDelta.fullDy };
+        if (applyAt(px, py, stepDelta.dx, stepDelta.dy)) changed = true;
+        prevX = px;
+        prevY = py;
+      });
+      lastPt = { x, y };
+      if (changed) renderAll();
     },
     onUp() {
-      visited.clear();
+      commitLayerHistoryDelta();
+      lastPt = null;
+      activeLut = null;
+      activeTransforms = null;
+      activeDelta = null;
     },
   };
 })();
 
 const circleStrategy = (() => {
   let start = null;
-  let baseGrid = null;
+  let session = null;
+  let lastKey = "";
+  let lastStatusPayload = null;
+
+  const backupBox = (x0, y0, x1, y1, filled) => {
+    const { w, h } = getGridDims();
+    const tiled = state.tiledMode || "none";
+    const tileX = tiled === "x" || tiled === "both";
+    const tileY = tiled === "y" || tiled === "both";
+    const pad = filled ? 2 : getActiveStampPad(state.brushSize);
+    backupSymmetryBox(
+      session,
+      state.grid,
+      Math.min(x0, x1),
+      Math.min(y0, y1),
+      Math.max(x0, x1),
+      Math.max(y0, y1),
+      pad,
+      getSymmetryTransforms(w, h),
+      tileX,
+      tileY,
+    );
+  };
 
   return {
     onDown({ x, y, button, event }) {
       if (button !== 0 && button !== 2) return;
       pushLayerState();
+      const { w, h } = getGridDims();
       start = { x, y };
-      baseGrid = cloneGrid(state.grid);
+      session = createTileSnapshotSession(w, h);
       const col = resolveStrokeColor(button);
+      const filled = shouldFillShape(event);
       const fixedR = getFixedCircleRadius();
+      const style = state.lineStyle || "solid";
       if (fixedR > 0) {
-        drawMidpointCircle(x, y, fixedR, col, shouldFillShape(event), state.brushSize, state.lineStyle || "solid");
-        setStatus({ key: "log.circle_radius", params: { r: fixedR } }, false, "pixel");
+        lastKey = `F,${x},${y},${fixedR},${col},${filled ? 1 : 0}`;
+        backupBox(x - fixedR, y - fixedR, x + fixedR, y + fixedR, filled);
+        drawMidpointCircle(x, y, fixedR, col, filled, state.brushSize, style);
+        lastStatusPayload = { key: "log.circle_radius", params: { r: fixedR } };
       } else {
-        drawMidpointEllipse(x, y, x, y, col, shouldFillShape(event), state.brushSize, state.lineStyle || "solid");
-        setStatus({ key: "log.circle_radius", params: { r: 0 } }, false, "pixel");
+        lastKey = `E,${x},${y},${x},${y},${col},${filled ? 1 : 0}`;
+        backupBox(x, y, x, y, filled);
+        drawMidpointEllipse(x, y, x, y, col, filled, state.brushSize, style);
+        lastStatusPayload = { key: "log.circle_radius", params: { r: 0 } };
       }
       renderAll();
     },
     onMove({ x, y, button, event }) {
-      if (!start || !baseGrid) return;
-      restoreActiveLayerFromSnapshot(baseGrid);
+      if (!start || !session) return;
       const col = resolveStrokeColor(button);
       const filled = shouldFillShape(event);
       const fixedR = getFixedCircleRadius();
       const style = state.lineStyle || "solid";
 
       if (fixedR > 0) {
+        const key = `F,${x},${y},${fixedR},${col},${filled ? 1 : 0}`;
+        if (key === lastKey) return;
+        lastKey = key;
+        restoreSessionDirty(session, state.grid, markActiveLayerDirtyRect);
+        backupBox(x - fixedR, y - fixedR, x + fixedR, y + fixedR, filled);
         drawMidpointCircle(x, y, fixedR, col, filled, state.brushSize, style);
-        setStatus({ key: "log.circle_center_fixed", params: { x, y, r: fixedR } }, false, "pixel");
+        lastStatusPayload = { key: "log.circle_center_fixed", params: { x, y, r: fixedR } };
       } else {
         const box = resolveShapeBox(start, x, y, event);
+        const key = `E,${box.x0},${box.y0},${box.x1},${box.y1},${col},${filled ? 1 : 0}`;
+        if (key === lastKey) return;
+        lastKey = key;
+        restoreSessionDirty(session, state.grid, markActiveLayerDirtyRect);
+        backupBox(box.x0, box.y0, box.x1, box.y1, filled);
         drawMidpointEllipse(box.x0, box.y0, box.x1, box.y1, col, filled, state.brushSize, style);
         const rx = Math.round(Math.abs(box.x1 - box.x0) / 2);
-        setStatus({ key: "log.circle_radius", params: { r: rx } }, false, "pixel");
+        lastStatusPayload = { key: "log.circle_radius", params: { r: rx } };
       }
       renderAll();
     },
     onUp() {
+      if (session) {
+        if (lastStatusPayload) setStatus(lastStatusPayload, false, "pixel");
+        commitLayerHistoryDelta();
+        resetTileSnapshotSession(session);
+      }
       start = null;
-      baseGrid = null;
+      session = null;
+      lastKey = "";
+      lastStatusPayload = null;
     },
   };
 })();
@@ -274,11 +466,11 @@ const eyedropperStrategy = {
   onDown({ x, y, button }) {
     if (button !== 0 && button !== 2) return;
     pickColorAt(x, y, highlightCurrentSwatch, button === 2);
-    const isTouchOrMobile =
+    const isTouchOrPen =
       state.lastPointerType === "touch" ||
       state.lastPointerType === "pen" ||
-      (typeof window !== "undefined" && window.innerWidth <= 860);
-    if (button === 0 && isTouchOrMobile) {
+      (!state.lastPointerType && isCoarsePointer());
+    if (button === 0 && isTouchOrPen) {
       restorePreviousToolAfterEyedropper();
     }
   },
@@ -291,6 +483,7 @@ const backgroundEraserStrategy = {
     if (button === 0) {
       pushLayerState();
       if (removeConnectedColor(x, y)) {
+        commitLayerHistoryDelta();
         renderAll();
         setStatus({ key: "log.bg_connected_removed" }, false, "pixel");
       }
@@ -298,6 +491,7 @@ const backgroundEraserStrategy = {
       pushLayerState();
       const targetColor = state.grid[y]?.[x];
       if (replaceColorWithTransparent(targetColor)) {
+        commitLayerHistoryDelta();
         renderAll();
         setStatus({ key: "log.color_layer_removed" }, false, "pixel");
       }
@@ -322,129 +516,113 @@ function snapLineEndpoint(x0, y0, x1, y1, snap45) {
 }
 
 const lineStrategy = (() => {
-  let phase = "idle"; // "idle" | "straight" | "pickEnd" | "bend"
+  const vectorCurve = createVectorCurveStrategy();
+  let phase = "idle"; // "idle" | "straight"
   let start = null;
   let end = null;
-  let controlPoints = [];
-  let baseGrid = null;
+  let session = null;
   let strokeColor = 1;
+  let lastMoveKey = "";
 
   const reset = () => {
     phase = "idle";
     start = null;
     end = null;
-    controlPoints = [];
-    baseGrid = null;
+    if (session) resetTileSnapshotSession(session);
+    session = null;
+    lastMoveKey = "";
+    state.patternAnchor = null;
   };
 
-  const getMaxPoints = () => Math.max(1, Math.min(3, Number(state.curveControlPoints) || 1));
-
-  const renderCurve = (hoverPt = null) => {
-    if (!baseGrid || !start || !end) return;
-    restoreActiveLayerFromSnapshot(baseGrid);
-    const pts = hoverPt ? [...controlPoints, hoverPt] : controlPoints;
-    drawBezierCurve(
-      start.x,
-      start.y,
-      pts,
-      end.x,
-      end.y,
-      strokeColor,
-      state.brushSize,
-      state.lineStyle || "solid",
-    );
-    renderAll();
+  const backupPointsHull = (pts) => {
+    const { w, h } = getGridDims();
+    const tiled = state.tiledMode || "none";
+    const tileX = tiled === "x" || tiled === "both";
+    const tileY = tiled === "y" || tiled === "both";
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+    }
+    const pad = getActiveStampPad(state.brushSize);
+    backupSymmetryBox(session, state.grid, minX, minY, maxX, maxY, pad, getSymmetryTransforms(w, h), tileX, tileY);
   };
 
   return {
     isBending() {
-      return phase === "pickEnd" || phase === "bend";
+      return vectorCurve.isActive();
     },
     commitBend() {
-      if (phase !== "pickEnd" && phase !== "bend") return false;
-      if (phase === "bend" && controlPoints.length > 0) {
-        renderCurve(null);
-      }
-      reset();
-      renderAll();
-      setStatus({ key: "log.curve_applied" }, false, "pixel");
-      return true;
+      return vectorCurve.commit();
     },
     cancelBend() {
-      if ((phase !== "pickEnd" && phase !== "bend") || !baseGrid) return false;
-      restoreActiveLayerFromSnapshot(baseGrid);
-      if (state.undoStack.length > 0) state.undoStack.pop();
-      reset();
-      renderAll();
-      setStatus({ key: "log.curve_cancelled" });
-      return true;
+      return vectorCurve.cancel();
     },
-    onDown({ x, y, button, event }) {
-      if (phase === "pickEnd") {
-        if (button === 2) {
-          this.cancelBend();
-          return;
-        }
-        if (button !== 0 || !baseGrid || !start) return;
-        const pt = snapLineEndpoint(start.x, start.y, x, y, Boolean(event?.shiftKey));
-        if (pt.x === start.x && pt.y === start.y) return;
-        end = pt;
-        controlPoints = [];
-        phase = "bend";
-        renderCurve({ x, y });
-        setStatus({ key: "log.curve_bend_start", params: { max: getMaxPoints() } });
+    undoCurveStep() {
+      return vectorCurve.undoStep();
+    },
+    deleteSelectedCurveNode() {
+      return vectorCurve.deleteSelectedNode();
+    },
+    toggleSelectedCurveNodeMode() {
+      return vectorCurve.toggleSelectedNodeMode();
+    },
+    toggleCurveClosed() {
+      return vectorCurve.toggleClosed();
+    },
+    onHover(payload) {
+      if (state.lineMode === "curve" || vectorCurve.isActive()) {
+        return vectorCurve.onHover(payload);
+      }
+      return null;
+    },
+    onDown(payload) {
+      if (state.lineMode === "curve" || vectorCurve.isActive()) {
+        vectorCurve.onDown(payload);
         return;
       }
-
-      if (phase === "bend") {
-        if (button === 2) {
-          this.cancelBend();
-          return;
-        }
-        if (button !== 0 || !baseGrid || !start || !end) return;
-        controlPoints.push({ x, y });
-        const maxPts = getMaxPoints();
-        if (controlPoints.length >= maxPts) {
-          renderCurve(null);
-          reset();
-          setStatus({ key: "log.curve_applied" }, false, "pixel");
-          return;
-        }
-        renderCurve({ x, y });
-        setStatus(
-          { key: "log.curve_bend_next", params: { idx: controlPoints.length + 1, max: maxPts } },
-        );
-        return;
-      }
-
+      const { x, y, button } = payload;
       if (button !== 0 && button !== 2) return;
       pushLayerState();
       strokeColor = resolveStrokeColor(button);
+      const bSize = Math.max(1, Math.min(256, Math.round(Number(state.brushSize) || 1)));
+      const bStart = -Math.floor((bSize - 1) / 2);
+      state.patternAnchor = { x: x + bStart, y: y + bStart };
       start = { x, y };
       end = { x, y };
-      controlPoints = [];
-      baseGrid = cloneGrid(state.grid);
-      phase = state.lineMode === "curve" ? "pickEnd" : "straight";
+      const { w, h } = getGridDims();
+      session = createTileSnapshotSession(w, h);
+      lastMoveKey = "";
+      phase = "straight";
+      backupPointsHull([start]);
       drawStyledLine(x, y, x, y, strokeColor, state.brushSize, state.lineStyle || "solid");
       renderAll();
-      if (phase === "pickEnd") {
-        setStatus({ key: "log.curve_pick_end" });
-      }
     },
-    onMove({ x, y, event }) {
-      if (!baseGrid || !start) return;
-      if (phase === "bend" && end) {
-        renderCurve({ x, y });
+    onMove(payload) {
+      if (vectorCurve.isActive()) {
+        vectorCurve.onMove(payload);
         return;
       }
-
-      if (phase !== "straight" && phase !== "pickEnd") return;
+      const { x, y, event } = payload;
+      if (!session || !start || phase !== "straight") return;
       const pt = snapLineEndpoint(start.x, start.y, x, y, Boolean(event?.shiftKey));
       end = pt;
-      restoreActiveLayerFromSnapshot(baseGrid);
+      const sx = event?.altKey ? 2 * start.x - pt.x : start.x;
+      const sy = event?.altKey ? 2 * start.y - pt.y : start.y;
+      const key = `S,${sx},${sy},${pt.x},${pt.y}`;
+      if (key === lastMoveKey) return;
+      lastMoveKey = key;
+      restoreSessionDirty(session, state.grid, markActiveLayerDirtyRect);
+      backupPointsHull([{ x: sx, y: sy }, pt]);
       drawStyledLine(
-        start.x,
-        start.y,
+        sx,
+        sy,
         pt.x,
         pt.y,
         strokeColor,
@@ -453,19 +631,12 @@ const lineStrategy = (() => {
       );
       renderAll();
     },
-    onUp({ x, y, event }) {
-      if (phase === "pickEnd" && start) {
-        const pt = snapLineEndpoint(start.x, start.y, x, y, Boolean(event?.shiftKey));
-        // Si arrastró desde A hasta B (>= 2px), pasa directo a curvar; si fue clic en A, espera el 2° clic en B
-        if (Math.hypot(pt.x - start.x, pt.y - start.y) >= 2) {
-          end = pt;
-          controlPoints = [];
-          phase = "bend";
-          setStatus({ key: "log.curve_bend_start", params: { max: getMaxPoints() } });
-        }
+    onUp(payload) {
+      if (vectorCurve.isActive()) {
+        vectorCurve.onUp(payload);
         return;
       }
-      if (phase === "bend") return;
+      if (session) commitLayerHistoryDelta();
       reset();
     },
   };
@@ -473,37 +644,58 @@ const lineStrategy = (() => {
 
 const filterBrushStrategy = (() => {
   let lastPt = null;
+  let lastStampPt = null;
   const applyAt = (x, y) => {
     const { w: gw, h: gh } = getGridDims();
-    const pts = isSymmetryActive() ? getSymmetryPoints(x, y, gw, gh) : [[x, y]];
-    for (const [sx, sy] of pts) {
-      if (state.currentTool === "jumble") {
-        applyJumbleAt(sx, sy, state.brushSize);
-      } else if (state.currentTool === "noise") {
-        applyNoiseAt(sx, sy, state.brushSize);
+    const tool = state.currentTool;
+    const size = state.brushSize;
+    forEachSymmetryPoint(x, y, gw, gh, (sx, sy) => {
+      if (tool === "jumble") {
+        applyJumbleAt(sx, sy, size);
+      } else if (tool === "noise") {
+        applyNoiseAt(sx, sy, size);
       } else {
-        applyBlurAt(sx, sy, state.brushSize);
+        applyBlurAt(sx, sy, size);
       }
-    }
+    });
   };
   return {
     onDown({ x, y, button }) {
       if (button !== 0) return;
       pushLayerState();
       lastPt = { x, y };
+      lastStampPt = { x, y };
       applyAt(x, y);
       renderAll();
     },
     onMove({ x, y }) {
       if (!lastPt) return;
+      const size = Math.max(1, Math.round(Number(state.brushSize) || 1));
+      const spacing = size >= 4 ? Math.max(1, Math.floor(size * 0.25)) : 1;
+      const spacingSq = spacing * spacing;
+      let applied = false;
       traceBresenhamPoints(lastPt.x, lastPt.y, x, y, (px, py) => {
-        applyAt(px, py);
+        if (spacing <= 1) {
+          applyAt(px, py);
+          lastStampPt = { x: px, y: py };
+          applied = true;
+          return;
+        }
+        const dx = px - lastStampPt.x;
+        const dy = py - lastStampPt.y;
+        if (dx * dx + dy * dy >= spacingSq) {
+          applyAt(px, py);
+          lastStampPt = { x: px, y: py };
+          applied = true;
+        }
       });
       lastPt = { x, y };
-      renderAll();
+      if (applied) renderAll();
     },
     onUp() {
+      if (lastPt) commitLayerHistoryDelta();
       lastPt = null;
+      lastStampPt = null;
     },
   };
 })();
@@ -555,8 +747,10 @@ export const TOOL_STRATEGIES = {
   jumble: filterBrushStrategy,
   noise: filterBrushStrategy,
   line: lineStrategy,
-  rect: createShapeStrategy(({ start, x, y }, col, filled) =>
-    drawPixelRect(start.x, start.y, x, y, col, filled, state.brushSize, state.lineStyle || "solid"),
+  rect: createShapeStrategy(
+    ({ start, x, y }, col, filled) =>
+      drawPixelRect(start.x, start.y, x, y, col, filled, state.brushSize, state.lineStyle || "solid"),
+    { hollowPerimeterBackup: true },
   ),
   circle: circleStrategy,
   triangle: createShapeStrategy(({ start, x, y }, col, filled) =>

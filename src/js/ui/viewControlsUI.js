@@ -8,7 +8,7 @@ import { renderRulers } from "../canvas/rulers.js";
 import { setStatus } from "./status.js";
 import { saveUserPreferences, syncViewTogglesUI } from "./preferences.js";
 import { i18n } from "../i18n/I18nService.js";
-import { RESOLUTION_PRESETS } from "./components/TopMenuConfig.js";
+import { RESOLUTION_PRESETS, MENU_SCENE_RESOLUTION_PRESETS } from "./components/TopMenuConfig.js";
 import { syncSymmetryControlsUI } from "./symmetryUI.js";
 
 /**
@@ -119,6 +119,13 @@ export function updateResolutionButtons(w, h = w) {
   for (const res of RESOLUTION_PRESETS) {
     const btn = document.getElementById(`btnRes${res}`);
     const match = rw === res && rh === res;
+    if (match) matchedPreset = true;
+    if (btn) btn.classList.toggle("active", match);
+  }
+
+  for (const p of MENU_SCENE_RESOLUTION_PRESETS) {
+    const btn = document.getElementById(p.id);
+    const match = rw === p.w && rh === p.h;
     if (match) matchedPreset = true;
     if (btn) btn.classList.toggle("active", match);
   }

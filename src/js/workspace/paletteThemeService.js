@@ -2,7 +2,7 @@
  * paletteThemeService.js: Catálogo i18n de paletas, selectores y cuantización perceptual OKLab.
  */
 
-import { state, pushState, cloneGrid, clonePaletteMap, setGridSize, getGridDims } from "../core/state.js";
+import { state, notify, pushState, cloneGrid, clonePaletteMap, setGridSize, getGridDims } from "../core/state.js";
 import { renderAll } from "../canvas/canvas.js";
 import { quantizeGrid, hasPaintedPixels } from "../core/color.js";
 import { setStatus, updateResolutionButtons } from "../ui/index.js";
@@ -64,8 +64,10 @@ export function populatePaletteSelectOptions(sel, { includeOriginal = false, inc
 export function populateThemeSelect() {
   if (typeof document === "undefined") return;
   const sel = document.getElementById("themeSelect");
-  if (!sel) return;
-  populatePaletteSelectOptions(sel, { includeOriginal: Boolean(state.originalImport), includeNew: true, selectedValue: state.currentThemeKey });
+  if (sel) {
+    populatePaletteSelectOptions(sel, { includeOriginal: Boolean(state.originalImport), includeNew: true, selectedValue: state.currentThemeKey });
+  }
+  notify("palette:catalogChanged");
 }
 
 /** Sincroniza el valor seleccionado en el dropdown de paletas con state.currentThemeKey. */
@@ -73,6 +75,7 @@ export function syncThemeSelectValue() {
   if (typeof document === "undefined") return;
   const sel = document.getElementById("themeSelect");
   if (sel && sel.value !== state.currentThemeKey) sel.value = state.currentThemeKey;
+  notify("palette:catalogChanged");
 }
 
 function restoreOriginalImport(recordHistory) {

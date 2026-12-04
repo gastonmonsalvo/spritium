@@ -107,3 +107,74 @@ export function computeResizeTargets({
     targetH: mode === "ns" || mode === "nwse" ? snapResizeDim(startH + dy / cellPxY, snap8, maxGridDim) : targetH,
   };
 }
+
+/**
+ * Calcula el tamaño real en píxeles de pantalla por celda del lienzo (soporta valores `< 1` en zoom out, ej. `1024×1024` al `25%`).
+ * @param {number} rectSizePx
+ * @param {number} gridDim
+ * @param {number} [tiles=1]
+ * @returns {number}
+ */
+export function computeResizeCellPx(rectSizePx, gridDim, tiles = 1) {
+  const denom = Math.max(1, (Number(gridDim) || 1) * Math.max(1, Number(tiles) || 1));
+  const size = Number(rectSizePx) || 0;
+  return size > 0 ? Math.max(1e-4, size / denom) : 1;
+}
+
+/**
+ * Calcula el área de recorte (`clipRect`) y las coordenadas relativas del recuadro SVG y el badge de dimensiones
+ * para que la vista previa de redimensionado nunca desborde el visor del lienzo ni invada los paneles laterales.
+ * @param {{
+ *   originX: number,
+ *   originY: number,
+ *   pxW: number,
+ *   pxH: number,
+ *   clipRect?: { left: number, top: number, right: number, bottom: number } | null,
+ *   viewportW: number,
+ *   viewportH: number,
+ * }} params
+ * @returns {{
+ *   clipLeft: number,
+ *   clipTop: number,
+ *   clipW: number,
+ *   clipH: number,
+ *   svgLeft: number,
+ *   svgTop: number,
+ *   svgW: number,
+ *   svgH: number,
+ *   badgeX: number,
+ *   badgeY: number,
+ * }}
+ */
+export function computeResizeOverlayBox({
+  originX,
+  originY,
+  pxW,
+  pxH,
+  clipRect = null,
+  viewportW,
+  viewportH,
+}) {
+  const vw = Math.max(1, Number(viewportW) || 1);
+  const vh = Math.max(1, Number(viewportH) || 1);
+  const clipLeft = clipRect ? Math.max(0, Math.min(vw, clipRect.left)) : 0;
+  const clipTop = clipRect ? Math.max(0, Math.min(vh, clipRect.top)) : 0;
+  const clipRight = clipRect ? Math.max(clipLeft, Math.min(vw, clipRect.right)) : vw;
+  const clipBottom = clipRect ? Math.max(clipTop, Math.min(vh, clipRect.bottom)) : vh;
+  const clipW = Math.max(0, clipRight - clipLeft);
+  const clipH = Math.max(0, clipBottom - clipTop);
+
+  const svgW = Math.max(2, Number(pxW) || 0);
+  const svgH = Math.max(2, Number(pxH) || 0);
+  const svgLeft = originX - clipLeft;
+  const svgTop = originY - clipTop;
+
+  const badgeMinX = Math.min(clipRight - 8, clipLeft + 70);
+  const badgeMaxX = Math.max(badgeMinX, clipRight - 8);
+  const badgeMinY = Math.min(clipBottom - 28, clipTop + 8);
+  const badgeMaxY = Math.max(badgeMinY, clipBottom - 28);
+  const badgeX = Math.max(badgeMinX, Math.min(badgeMaxX, originX + svgW));
+  const badgeY = Math.max(badgeMinY, Math.min(badgeMaxY, originY + svgH + 8));
+
+  return { clipLeft, clipTop, clipW, clipH, svgLeft, svgTop, svgW, svgH, badgeX, badgeY };
+}

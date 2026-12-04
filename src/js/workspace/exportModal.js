@@ -5,6 +5,7 @@
  */
 
 import { state, getGridDims } from "../core/state.js";
+import { buildExportScaleOptions } from "../core/resolutionPresetsCore.js";
 import { encodeGif89a } from "../core/gifEncoder.js";
 import { setStatus, refreshIcons } from "../ui/index.js";
 import {
@@ -16,8 +17,38 @@ import { i18n } from "../i18n/I18nService.js";
 
 if (typeof window !== "undefined") {
   i18n.addEventListener("langchange", () => {
-    if (document.getElementById("exportModal")?.classList.contains("open")) updateExportModalPreview();
+    if (document.getElementById("exportModal")?.classList.contains("open")) {
+      populateExportScaleOptions();
+      updateExportModalPreview();
+    }
   });
+}
+
+function populateExportScaleOptions() {
+  const scaleSelect = document.getElementById("exportScaleSelect");
+  if (!scaleSelect) return;
+  const prevVal = Number(scaleSelect.value || 4);
+  const { w, h } = getGridDims();
+  const options = buildExportScaleOptions(w, h);
+
+  scaleSelect.innerHTML = "";
+  for (const opt of options) {
+    const el = document.createElement("option");
+    el.value = String(opt.scale);
+    if (opt.scale === 1) {
+      el.textContent = opt.targetLabels.length
+        ? `${i18n.t("export.scale_1x")} · ${opt.targetLabels.join("/")}`
+        : i18n.t("export.scale_1x");
+    } else if (opt.targetLabels.length) {
+      el.textContent = `${opt.scale}× (${opt.outW}×${opt.outH} · ${opt.targetLabels.join("/")})`;
+    } else {
+      el.textContent = `${opt.scale}×`;
+    }
+    scaleSelect.appendChild(el);
+  }
+
+  const hasPrev = options.some((o) => o.scale === prevVal);
+  scaleSelect.value = String(hasPrev ? prevVal : options[0]?.scale || 1);
 }
 
 function renderScaledFrameCanvas(frame, w, h, scale, bgColor = null) {
@@ -241,6 +272,7 @@ export function openExportModal(defaultFormat = "png") {
   const gifFpsInput = document.getElementById("exportGifFps");
   if (gifFpsInput && animFps) gifFpsInput.value = animFps;
 
+  populateExportScaleOptions();
   modal.classList.add("open");
   updateExportModalPreview();
   refreshIcons(modal);

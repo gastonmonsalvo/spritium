@@ -51,11 +51,21 @@ function renderNoisePreviewCanvas() {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   const img = new ImageData(w, h);
+  const rgbMap = new Map();
+  for (const [k, hex] of Object.entries(state.paletteMap || {})) {
+    const idx = Number(k);
+    if (idx > 0 && hex) {
+      const rgb = parseColorToRgb(hex);
+      if (rgb) rgbMap.set(idx, rgb);
+    }
+  }
   for (let y = 0; y < h; y++) {
+    const row = state.grid[y];
+    if (!row) continue;
     for (let x = 0; x < w; x++) {
-      const idx = state.grid[y]?.[x] || 0;
+      const idx = row[x] || 0;
       if (!idx) continue;
-      const rgb = parseColorToRgb(state.paletteMap[idx]);
+      const rgb = rgbMap.get(idx);
       if (!rgb) continue;
       const o = (y * w + x) * 4;
       img.data[o] = rgb[0];
@@ -161,7 +171,7 @@ export function renderNoiseModal() {
       <div class="modal-card import-modal-card">
         <div class="modal-header">
           <div style="display: flex; align-items: center; gap: 8px">
-            <i data-lucide="sparkles" class="ui-icon-sm" style="color: var(--accent-secondary)"></i>
+            <i data-lucide="grip" class="ui-icon-sm" style="color: var(--accent-secondary)"></i>
             <h3 id="noiseModalTitle" data-i18n="modal.noise.title">${escapeHtml(i18n.t("modal.noise.title"))}</h3>
           </div>
           <button type="button" class="tool-btn" data-action="closeNoiseModal" style="padding: 4px 8px">

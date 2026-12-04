@@ -3,8 +3,9 @@
  */
 
 import { state, getGridDims } from "../core/state.js";
-import { renderAll } from "../canvas/canvas.js";
+import { renderAll, renderOverlaysOnly } from "../canvas/canvas.js";
 import { magicSelectAt, cloneSelection, getSelectionMode, combineSelections } from "./tools.js";
+import { forEachPolygonSpan } from "./polygonGeometry.js";
 import { setStatus } from "../ui/index.js";
 import { createBrushFromSelection } from "./customBrushes.js";
 
@@ -47,6 +48,7 @@ function buildShapeSelectionMask(shapeType, w, h, invertY) {
 function createBoxSelectStrategy(shapeType = "rect") {
   let baseSelection = null;
   let mode = "replace";
+  let lastMoveKey = "";
 
   const clampX = (v) => Math.max(0, Math.min(getGridDims().w - 1, v));
   const clampY = (v) => Math.max(0, Math.min(getGridDims().h - 1, v));
@@ -54,6 +56,7 @@ function createBoxSelectStrategy(shapeType = "rect") {
   return {
     onDown({ x, y, button, event }) {
       if (button !== 0) return;
+      const hadFloating = Boolean(state.floatingSelection);
       state.floatingSelection = null;
       const sx = clampX(x);
       const sy = clampY(y);
@@ -61,20 +64,27 @@ function createBoxSelectStrategy(shapeType = "rect") {
       baseSelection = mode === "replace" ? null : cloneSelection(state.selection);
       state.isSelecting = true;
       state.selectStart = { x: sx, y: sy };
+      lastMoveKey = `${sx},${sy},${event?.shiftKey ? 1 : 0}`;
       state.selection = combineSelections(baseSelection, { x: sx, y: sy, w: 1, h: 1 }, mode);
-      renderAll();
+      if (hadFloating) renderAll();
+      else renderOverlaysOnly();
     },
     onMove({ x, y, event }) {
       if (!state.isSelecting || !state.selectStart) return;
       let tx = clampX(x);
       let ty = clampY(y);
-      if (event?.shiftKey && mode === "replace") {
+      const shift = Boolean(event?.shiftKey);
+      if (shift && mode === "replace") {
         const dx = tx - state.selectStart.x;
         const dy = ty - state.selectStart.y;
         const side = Math.max(Math.abs(dx), Math.abs(dy));
         tx = clampX(state.selectStart.x + (dx >= 0 ? side : -side));
         ty = clampY(state.selectStart.y + (dy >= 0 ? side : -side));
       }
+      const key = `${tx},${ty},${shift ? 1 : 0}`;
+      if (key === lastMoveKey) return;
+      lastMoveKey = key;
+
       const x1 = Math.min(state.selectStart.x, tx);
       const y1 = Math.min(state.selectStart.y, ty);
       const x2 = Math.max(state.selectStart.x, tx);
@@ -89,17 +99,18 @@ function createBoxSelectStrategy(shapeType = "rect") {
       }
 
       state.selection = combineSelections(baseSelection, shapeSel, mode);
-      renderAll();
+      renderOverlaysOnly();
     },
     onUp() {
       if (state.isSelecting) {
         state.isSelecting = false;
         baseSelection = null;
+        lastMoveKey = "";
         if (state.pendingBrushFromSelection && state.selection) {
           createBrushFromSelection();
           return;
         }
-        renderAll();
+        renderOverlaysOnly();
       }
     },
   };
@@ -108,21 +119,6 @@ function createBoxSelectStrategy(shapeType = "rect") {
 export const selectStrategy = createBoxSelectStrategy("rect");
 export const ellipseSelectStrategy = createBoxSelectStrategy("ellipse");
 export const triangleSelectStrategy = createBoxSelectStrategy("triangle");
-
-function pointInPolygon(px, py, poly) {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const xi = poly[i].x + 0.5;
-    const yi = poly[i].y + 0.5;
-    const xj = poly[j].x + 0.5;
-    const yj = poly[j].y + 0.5;
-    const intersect =
-      yi > py !== yj > py &&
-      px < ((xj - xi) * (py - yi)) / (yj - yi) + xi;
-    if (intersect) inside = !inside;
-  }
-  return inside;
-}
 
 export const lassoStrategy = (() => {
   let points = [];
@@ -161,13 +157,13 @@ export const lassoStrategy = (() => {
       }
       points = [{ x: clampX(x), y: clampY(y) }];
       state.lassoPreview = points;
-      renderAll();
+      renderOverlaysOnly();
     },
     onMove({ x, y }) {
       if (points.length === 0) return;
       if (appendSegment(clampX(x), clampY(y))) {
         state.lassoPreview = points;
-        renderAll();
+        renderOverlaysOnly();
       }
     },
     onUp() {
@@ -175,7 +171,7 @@ export const lassoStrategy = (() => {
       if (points.length < 3) {
         points = [];
         baseSelection = null;
-        renderAll();
+        renderOverlaysOnly();
         return;
       }
 
@@ -184,7 +180,8 @@ export const lassoStrategy = (() => {
       let minY = gh;
       let maxX = 0;
       let maxY = 0;
-      for (const p of points) {
+      for (let i = 0; i < points.length; i++) {
+        const p = points[i];
         if (p.x < minX) minX = p.x;
         if (p.x > maxX) maxX = p.x;
         if (p.y < minY) minY = p.y;
@@ -195,17 +192,24 @@ export const lassoStrategy = (() => {
       const h = maxY - minY + 1;
       const mask = new Uint8Array(w * h);
 
-      // Incluir el contorno del lazo + interior por ray-casting
-      for (const p of points) {
+      // Incluir contorno del lazo + relleno interior SOTA por Edge Buckets Even-Odd (O(w·h) con mask.fill)
+      for (let i = 0; i < points.length; i++) {
+        const p = points[i];
         mask[(p.y - minY) * w + (p.x - minX)] = 1;
       }
-      for (let r = 0; r < h; r++) {
-        for (let c = 0; c < w; c++) {
-          if (mask[r * w + c] === 0 && pointInPolygon(minX + c + 0.5, minY + r + 0.5, points)) {
-            mask[r * w + c] = 1;
+      forEachPolygonSpan(
+        points,
+        (py, sx, ex) => {
+          if (py < minY || py > maxY) return;
+          const cx0 = sx < minX ? minX : sx;
+          const cx1 = ex > maxX ? maxX : ex;
+          if (cx0 <= cx1) {
+            const rowOff = (py - minY) * w;
+            mask.fill(1, rowOff + (cx0 - minX), rowOff + (cx1 - minX) + 1);
           }
-        }
-      }
+        },
+        { includeOutline: false },
+      );
 
       const lassoSel = { x: minX, y: minY, w, h, mask };
       state.selection = combineSelections(baseSelection, lassoSel, mode);
@@ -215,7 +219,7 @@ export const lassoStrategy = (() => {
         createBrushFromSelection();
         return;
       }
-      renderAll();
+      renderOverlaysOnly();
       setStatus(
         state.selection
           ? { key: "log.sel_lasso", params: { w: state.selection.w, h: state.selection.h } }
@@ -241,7 +245,7 @@ export const magicSelectStrategy = {
         createBrushFromSelection();
         return;
       }
-      renderAll();
+      renderOverlaysOnly();
       setStatus(
         state.selection
           ? { key: "log.sel_magic", params: { w: state.selection.w, h: state.selection.h } }

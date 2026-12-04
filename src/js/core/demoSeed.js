@@ -39,10 +39,10 @@ function buildShieldDemo() {
   for (let y = 11; y <= 16; y++) {
     for (let x = 14; x <= 17; x++) grid[y][x] = y < 14 ? 7 : 6;
   }
-  const pal = THEME_PALETTES.endesga39.colors;
+  const pal = (THEME_PALETTES.db32 || Object.values(THEME_PALETTES)[0]).colors;
   const frames = [{ id: "frame_1", durationMs: 150, activeLayerIndex: 0, layers: [{ id: "layer_base", name: "Base", visible: true, grid }] }];
   return {
-    app: "Spritium", version: 1, name: "escudo_endesga39_demo", gridSize: 32, currentThemeKey: "endesga39",
+    app: "Spritium", version: 1, name: "escudo_demo", gridSize: 32, currentThemeKey: "db32",
     paletteMap: clonePaletteMap(pal), customColorIndices: [], activeFrameIndex: 0, frames,
     originalImport: null, updatedAt: Date.now() - 120000, thumbnailDataUrl: renderThumbnailDataUrl(frames, pal, 32),
   };

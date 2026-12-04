@@ -12,6 +12,12 @@ import { resetFramesWithCurrentLayers, syncActiveFrame } from "./frames.js";
 import { syncAllTilemapLayers, renderTilesetPanelUI } from "./tilemap.js";
 import { parsePaletteFileContent, serializePaletteToHex, serializePaletteToGpl, saveUserPalette } from "../core/palettes.js";
 import {
+  buildPaletteSlug,
+  buildPaletteCatalogKey,
+  extractUsedColorsPaletteMap,
+  parseHexMixerInput,
+} from "./paletteIOCore.js";
+import {
   populateThemeSelect,
   syncThemeSelectValue,
   getPaletteDisplayName,
@@ -134,7 +140,7 @@ export async function importPaletteFile(file) {
   try {
     const text = await file.text();
     const { name, colors } = parsePaletteFileContent(file.name, text);
-    const key = `custom_${name.toLowerCase().replace(/[^a-z0-9]+/g, "_")}_${Date.now().toString(36).slice(-4)}`;
+    const key = buildPaletteCatalogKey("custom", name, Date.now().toString(36).slice(-4));
     const entry = {
       name,
       desc: "Paleta importada por el usuario",
@@ -160,7 +166,7 @@ export function exportCurrentPalette(format = "hex") {
     (activeEntry ? getPaletteDisplayName(state.currentThemeKey, activeEntry) : "") ||
     document.getElementById("assetName")?.value ||
     "spritium_palette";
-  const slug = activeName.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "palette";
+  const slug = buildPaletteSlug(activeName, "palette");
 
   const isGpl = format === "gpl";
   const content = isGpl
@@ -211,32 +217,12 @@ export function confirmCreateNewPalette() {
     return;
   }
   const empty = (document.getElementById("newPaletteModeSelect")?.value || "copy") === "canvas";
-  const key = `user_${cleanName.toLowerCase().replace(/[^a-z0-9]+/g, "_")}_${Date.now().toString(36).slice(-4)}`;
+  const key = buildPaletteCatalogKey("user", cleanName, Date.now().toString(36).slice(-4));
 
-  let colors;
-  if (empty) {
-    // Sembrar solo con los colores actualmente pintados en el lienzo (si hay) para no perder píxeles
-    colors = { 0: null };
-    const layers = state.layers?.length ? state.layers : [{ grid: state.grid }];
-    const usedHex = [];
-    for (const layer of layers) {
-      if (!layer?.grid) continue;
-      for (const row of layer.grid) {
-        if (!row) continue;
-        for (const v of row) {
-          if (v && v !== 0 && state.paletteMap[v]) {
-            const hex = state.paletteMap[v].toLowerCase();
-            if (!usedHex.includes(hex)) usedHex.push(hex);
-          }
-        }
-      }
-    }
-    usedHex.forEach((hex, i) => {
-      colors[i + 1] = hex;
-    });
-  } else {
-    colors = clonePaletteMap(state.paletteMap);
-  }
+  const layers = state.layers?.length ? state.layers : [{ grid: state.grid }];
+  const colors = empty
+    ? extractUsedColorsPaletteMap(layers, state.paletteMap)
+    : clonePaletteMap(state.paletteMap);
 
   const entry = {
     name: cleanName,
@@ -307,20 +293,10 @@ export function setupColorMixer() {
   alphaInput?.addEventListener("change", applyFromControls);
 
   hexInput?.addEventListener("change", () => {
-    const raw = hexInput.value.trim();
-    const norm = raw.startsWith("#") ? raw : `#${raw}`;
-    if (/^#[0-9a-fA-F]{6}$/.test(norm)) {
-      picker.value = norm.toLowerCase();
-      if (alphaInput) alphaInput.value = "255";
-      syncAlphaLabel();
-      const full = getActivePickerRgbaHex();
-      syncHex(full);
-      syncWheelFromHex(full);
-      syncRgbaPickerPreview(full);
-      prepareFreeColor(full);
-    } else if (/^#[0-9a-fA-F]{8}$/.test(norm)) {
-      picker.value = norm.slice(0, 7).toLowerCase();
-      if (alphaInput) alphaInput.value = String(parseInt(norm.slice(7, 9), 16));
+    const parsed = parseHexMixerInput(hexInput.value);
+    if (parsed) {
+      picker.value = parsed.rgbHex;
+      if (alphaInput) alphaInput.value = String(parsed.alpha);
       syncAlphaLabel();
       const full = getActivePickerRgbaHex();
       syncHex(full);

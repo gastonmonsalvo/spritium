@@ -36,6 +36,7 @@ export function cutSelection() {
       if (isInsideSelection(x + c, y + r) && state.grid[y + r]?.[x + c] !== undefined) state.grid[y + r][x + c] = 0;
     }
   }
+  state.floatingSelection = null;
   state.isDirtySinceImport = true;
   reconcileActiveTilemapLayer("auto");
   renderAll();

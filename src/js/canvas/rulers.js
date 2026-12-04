@@ -3,10 +3,14 @@
  * con indicador en vivo de la coordenada del cursor.
  */
 
-import { CANVAS_PX, state, getGridDims } from "../core/state.js";
+import { CANVAS_PX, state, getGridDims, isSymmetryActive, getSymmetryPivot } from "../core/state.js";
 import { computeRulerMetrics } from "./rulersCore.js";
+import { getVisibleSymmetryAxesFlags } from "./symmetryDragCore.js";
+import { isCoarsePointer } from "../ui/viewport.js";
 
 export { getTickStep, resolveRulerSteps, computeRulerMetrics } from "./rulersCore.js";
+
+let lastRulerSig = "";
 
 /**
  * Dibuja las reglas superior e izquierda alineadas con el tamaño visual actual del canvas.
@@ -21,7 +25,10 @@ export function renderRulers() {
   if (wrapper) {
     wrapper.classList.toggle("no-rulers", !state.showRulers);
   }
-  if (!state.showRulers) return;
+  if (!state.showRulers) {
+    lastRulerSig = "hidden";
+    return;
+  }
 
   const { w, h } = getGridDims();
   const {
@@ -60,10 +67,20 @@ export function renderRulers() {
   leftCanvas.style.width = `${thickness}px`;
   leftCanvas.style.height = `${displayH}px`;
 
-  const tCtx = topCanvas.getContext("2d");
-  const lCtx = leftCanvas.getContext("2d");
   const isLight = document.body?.classList.contains("theme-light");
   const isWin98 = document.body?.classList.contains("theme-win98");
+  const guidesSig = Array.isArray(state.rulerGuides) && state.rulerGuides.length
+    ? state.rulerGuides.map((g) => `${g.axis}:${g.pos}`).join(",")
+    : "";
+  const symSig = isSymmetryActive()
+    ? `${state.mirrorH ? 1 : 0}${state.mirrorV ? 1 : 0}${state.mirrorDiagMain ? 1 : 0}${state.mirrorDiagAnti ? 1 : 0}:${state.mirrorRadial || "none"}:${state.symmetryCenterMode || "edge"}:${state.symmetryAxisX ?? ""}:${state.symmetryAxisY ?? ""}`
+    : "";
+  const sig = `${displayW}x${displayH}:${state.zoom || 1}:${state.tiledMode || "none"}:${isLight ? 1 : 0}${isWin98 ? 1 : 0}:${state.cursorPos?.x ?? ""},${state.cursorPos?.y ?? ""}:${guidesSig}:${symSig}:${state.customGrid?.enabled ? `${state.customGrid.w}x${state.customGrid.h}` : ""}`;
+  if (sig === lastRulerSig) return;
+  lastRulerSig = sig;
+
+  const tCtx = topCanvas.getContext("2d");
+  const lCtx = leftCanvas.getContext("2d");
   const bg = isWin98 ? "#c0c0c0" : isLight ? "#E8DFCF" : "#18181B";
   const tickColor = isWin98 ? "#808080" : isLight ? "#A5947B" : "#52525B";
   const labelColor = isWin98 ? "#000000" : isLight ? "#574A3B" : "#8E8E98";
@@ -174,7 +191,7 @@ export function renderRulers() {
   const guides = Array.isArray(state.rulerGuides) ? state.rulerGuides : [];
   const drag = state.activeGuideDrag?.valid ? state.activeGuideDrag : null;
   const allGuides = drag ? [...guides, drag] : guides;
-  const isTouchLike = typeof window !== "undefined" && (window.matchMedia?.("(pointer: coarse)")?.matches || window.innerWidth <= 860);
+  const isTouchLike = state.lastPointerType === "touch" || isCoarsePointer();
   const halfW = isTouchLike ? 7 : 5.5;
   const triH = isTouchLike ? 11 : 9;
   for (const g of allGuides) {
@@ -196,6 +213,46 @@ export function renderRulers() {
       lCtx.lineTo(thickness, pos);
       lCtx.closePath();
       lCtx.fill();
+    }
+  }
+
+  // Marcadores de ejes de simetría (fuera del canvas, alto contraste sobre la regla, arrastrables directo)
+  if (isSymmetryActive()) {
+    const { axisX, axisY } = getSymmetryPivot(w, h);
+    const { showX, showY, showDiagMain, showDiagAnti, showPivot } = getVisibleSymmetryAxesFlags(state);
+    const hasDiagonal = showDiagMain || showDiagAnti;
+    const dotColor = hasDiagonal
+      ? (isLight ? "#7c3aed" : "#c084fc")
+      : (isLight ? "#0284c7" : "#38bdf8");
+    const strokeCol = isLight ? "#ffffff" : "#09090b";
+    const radius = isTouchLike ? 5 : 4;
+    const drawSymMarker = (rCtx, cx, cy, active) => {
+      rCtx.save();
+      rCtx.fillStyle = active ? "#fef08a" : dotColor;
+      rCtx.strokeStyle = strokeCol;
+      rCtx.lineWidth = 1.5;
+      rCtx.beginPath();
+      if (hasDiagonal) {
+        const d = radius + 0.5;
+        rCtx.moveTo(cx, cy - d);
+        rCtx.lineTo(cx + d, cy);
+        rCtx.lineTo(cx, cy + d);
+        rCtx.lineTo(cx - d, cy);
+        rCtx.closePath();
+      } else {
+        rCtx.arc(cx, cy, radius, 0, Math.PI * 2);
+      }
+      rCtx.fill();
+      rCtx.stroke();
+      rCtx.restore();
+    };
+    if (showX || showPivot) {
+      const posX = Math.floor((centerTx * w + axisX) * cellPx) + 0.5;
+      drawSymMarker(tCtx, posX, thickness - radius - 2, state.symmetryDragTarget === "x" || state.symmetryHoverTarget === "x");
+    }
+    if (showY || showPivot) {
+      const posY = Math.floor((centerTy * h + axisY) * cellPx) + 0.5;
+      drawSymMarker(lCtx, thickness - radius - 2, posY, state.symmetryDragTarget === "y" || state.symmetryHoverTarget === "y");
     }
   }
 }

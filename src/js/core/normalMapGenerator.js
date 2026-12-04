@@ -12,39 +12,69 @@ function computeDistanceField(alphaMask, w, h, tileable = false) {
     dist[i] = alphaMask[i] ? INF : 0;
   }
 
-  const getD = (x, y) => {
-    if (tileable) {
-      const wx = ((x % w) + w) % w;
-      const wy = ((y % h) + h) % h;
-      return dist[wy * w + wx];
-    }
-    if (x < 0 || x >= w || y < 0 || y >= h) return 0;
-    return dist[y * w + x];
-  };
-
   const passes = tileable ? 2 : 1;
   for (let p = 0; p < passes; p++) {
     for (let y = 0; y < h; y++) {
+      const rowOff = y * w;
       for (let x = 0; x < w; x++) {
-        const idx = y * w + x;
+        const idx = rowOff + x;
         if (dist[idx] === 0) continue;
         let best = dist[idx];
-        best = Math.min(best, getD(x - 1, y) + 1);
-        best = Math.min(best, getD(x, y - 1) + 1);
-        best = Math.min(best, getD(x - 1, y - 1) + 1.4142);
-        best = Math.min(best, getD(x + 1, y - 1) + 1.4142);
+        let d;
+        if (!tileable) {
+          d = (x > 0 ? dist[idx - 1] : 0) + 1;
+          if (d < best) best = d;
+          d = (y > 0 ? dist[idx - w] : 0) + 1;
+          if (d < best) best = d;
+          d = (x > 0 && y > 0 ? dist[idx - w - 1] : 0) + 1.4142;
+          if (d < best) best = d;
+          d = (x + 1 < w && y > 0 ? dist[idx - w + 1] : 0) + 1.4142;
+          if (d < best) best = d;
+        } else {
+          const xm = x > 0 ? x - 1 : w - 1;
+          const xp = x + 1 < w ? x + 1 : 0;
+          const ym = (y > 0 ? y - 1 : h - 1) * w;
+          d = dist[rowOff + xm] + 1;
+          if (d < best) best = d;
+          d = dist[ym + x] + 1;
+          if (d < best) best = d;
+          d = dist[ym + xm] + 1.4142;
+          if (d < best) best = d;
+          d = dist[ym + xp] + 1.4142;
+          if (d < best) best = d;
+        }
         dist[idx] = best;
       }
     }
     for (let y = h - 1; y >= 0; y--) {
+      const rowOff = y * w;
       for (let x = w - 1; x >= 0; x--) {
-        const idx = y * w + x;
+        const idx = rowOff + x;
         if (dist[idx] === 0) continue;
         let best = dist[idx];
-        best = Math.min(best, getD(x + 1, y) + 1);
-        best = Math.min(best, getD(x, y + 1) + 1);
-        best = Math.min(best, getD(x + 1, y + 1) + 1.4142);
-        best = Math.min(best, getD(x - 1, y + 1) + 1.4142);
+        let d;
+        if (!tileable) {
+          d = (x + 1 < w ? dist[idx + 1] : 0) + 1;
+          if (d < best) best = d;
+          d = (y + 1 < h ? dist[idx + w] : 0) + 1;
+          if (d < best) best = d;
+          d = (x + 1 < w && y + 1 < h ? dist[idx + w + 1] : 0) + 1.4142;
+          if (d < best) best = d;
+          d = (x > 0 && y + 1 < h ? dist[idx + w - 1] : 0) + 1.4142;
+          if (d < best) best = d;
+        } else {
+          const xm = x > 0 ? x - 1 : w - 1;
+          const xp = x + 1 < w ? x + 1 : 0;
+          const yp = (y + 1 < h ? y + 1 : 0) * w;
+          d = dist[rowOff + xp] + 1;
+          if (d < best) best = d;
+          d = dist[yp + x] + 1;
+          if (d < best) best = d;
+          d = dist[yp + xp] + 1.4142;
+          if (d < best) best = d;
+          d = dist[yp + xm] + 1.4142;
+          if (d < best) best = d;
+        }
         dist[idx] = best;
       }
     }
@@ -63,34 +93,77 @@ function computeDistanceField(alphaMask, w, h, tileable = false) {
 }
 
 function smoothHeightmap(height, alphaMask, w, h, passes, tileable) {
+  if (passes <= 0 || w <= 0 || h <= 0) return height;
+  const n = w * h;
   let cur = height;
-  for (let p = 0; p < passes; p++) {
-    const next = new Float32Array(w * h);
-    for (let y = 0; y < h; y++) {
-      for (let x = 0; x < w; x++) {
-        const idx = y * w + x;
-        if (!alphaMask[idx]) continue;
-        let sum = 0;
-        let weight = 0;
-        for (let dy = -1; dy <= 1; dy++) {
-          for (let dx = -1; dx <= 1; dx++) {
-            let sx = x + dx;
-            let sy = y + dy;
-            if (tileable) {
-              sx = ((sx % w) + w) % w;
-              sy = ((sy % h) + h) % h;
-            } else if (sx < 0 || sx >= w || sy < 0 || sy >= h) {
-              continue;
-            }
-            const k = dx === 0 && dy === 0 ? 4 : dx === 0 || dy === 0 ? 2 : 1;
-            sum += cur[sy * w + sx] * k;
-            weight += k;
-          }
+  let next = new Float32Array(n);
+  let spare = passes > 1 ? new Float32Array(n) : null;
+
+  const smoothBorderPixel = (x, y, src, dst) => {
+    const idx = y * w + x;
+    if (!alphaMask[idx]) {
+      dst[idx] = 0;
+      return;
+    }
+    let sum = 0;
+    let weight = 0;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        let sx = x + dx;
+        let sy = y + dy;
+        if (tileable) {
+          sx = ((sx % w) + w) % w;
+          sy = ((sy % h) + h) % h;
+        } else if (sx < 0 || sx >= w || sy < 0 || sy >= h) {
+          continue;
         }
-        next[idx] = weight > 0 ? sum / weight : cur[idx];
+        const k = dx === 0 && dy === 0 ? 4 : dx === 0 || dy === 0 ? 2 : 1;
+        sum += src[sy * w + sx] * k;
+        weight += k;
       }
     }
+    dst[idx] = weight > 0 ? sum / weight : src[idx];
+  };
+
+  for (let p = 0; p < passes; p++) {
+    // Interior [1..h-2] x [1..w-2]: vecindad 3x3 siempre completa -> peso fijo 16 (x 0.0625)
+    for (let y = 1; y < h - 1; y++) {
+      const rowOff = y * w;
+      const ymOff = rowOff - w;
+      const ypOff = rowOff + w;
+      for (let x = 1; x < w - 1; x++) {
+        const idx = rowOff + x;
+        if (!alphaMask[idx]) {
+          next[idx] = 0;
+          continue;
+        }
+        next[idx] =
+          (cur[ymOff + x - 1] +
+            2 * cur[ymOff + x] +
+            cur[ymOff + x + 1] +
+            2 * cur[rowOff + x - 1] +
+            4 * cur[idx] +
+            2 * cur[rowOff + x + 1] +
+            cur[ypOff + x - 1] +
+            2 * cur[ypOff + x] +
+            cur[ypOff + x + 1]) *
+          0.0625;
+      }
+    }
+
+    // Bordes (fila 0, fila h-1, col 0, col w-1)
+    for (let x = 0; x < w; x++) {
+      smoothBorderPixel(x, 0, cur, next);
+      if (h > 1) smoothBorderPixel(x, h - 1, cur, next);
+    }
+    for (let y = 1; y < h - 1; y++) {
+      smoothBorderPixel(0, y, cur, next);
+      if (w > 1) smoothBorderPixel(w - 1, y, cur, next);
+    }
+
+    const tmp = cur === height ? spare : cur;
     cur = next;
+    next = tmp || new Float32Array(n);
   }
   return cur;
 }
@@ -150,20 +223,14 @@ export function generateNormalMapPixels(
   const out = new Uint8ClampedArray(w * h * 4);
   const ySign = convention === "directx" ? -1 : 1;
 
-  const sampleH = (x, y) => {
-    if (tileable) {
-      const wx = ((x % w) + w) % w;
-      const wy = ((y % h) + h) % h;
-      return height[wy * w + wx];
-    }
-    const cx = Math.max(0, Math.min(w - 1, x));
-    const cy = Math.max(0, Math.min(h - 1, y));
-    return height[cy * w + cx];
-  };
-
   for (let y = 0; y < h; y++) {
+    const rowOff = y * w;
+    const ym = tileable ? (y > 0 ? y - 1 : h - 1) : (y > 0 ? y - 1 : 0);
+    const yp = tileable ? (y + 1 < h ? y + 1 : 0) : (y + 1 < h ? y + 1 : h - 1);
+    const ymOff = ym * w;
+    const ypOff = yp * w;
     for (let x = 0; x < w; x++) {
-      const idx = y * w + x;
+      const idx = rowOff + x;
       const o = idx * 4;
       if (!alphaMask[idx]) {
         out[o] = 128;
@@ -173,29 +240,28 @@ export function generateNormalMapPixels(
         continue;
       }
 
-      const tl = sampleH(x - 1, y - 1);
-      const t = sampleH(x, y - 1);
-      const tr = sampleH(x + 1, y - 1);
-      const l = sampleH(x - 1, y);
-      const r = sampleH(x + 1, y);
-      const bl = sampleH(x - 1, y + 1);
-      const b = sampleH(x, y + 1);
-      const br = sampleH(x + 1, y + 1);
+      const xm = tileable ? (x > 0 ? x - 1 : w - 1) : (x > 0 ? x - 1 : 0);
+      const xp = tileable ? (x + 1 < w ? x + 1 : 0) : (x + 1 < w ? x + 1 : w - 1);
+
+      const tl = height[ymOff + xm];
+      const t = height[ymOff + x];
+      const tr = height[ymOff + xp];
+      const l = height[rowOff + xm];
+      const r = height[rowOff + xp];
+      const bl = height[ypOff + xm];
+      const b = height[ypOff + x];
+      const br = height[ypOff + xp];
 
       const dX = (tr + 2 * r + br) - (tl + 2 * l + bl);
       const dY = (bl + 2 * b + br) - (tl + 2 * t + tr);
 
-      let nx = -dX * strength;
-      let ny = dY * strength * ySign;
-      let nz = 1.0;
-      const len = Math.hypot(nx, ny, nz) || 1;
-      nx /= len;
-      ny /= len;
-      nz /= len;
+      const nx = -dX * strength;
+      const ny = dY * strength * ySign;
+      const invLen = 1 / (Math.sqrt(nx * nx + ny * ny + 1) || 1);
 
-      out[o] = Math.round((nx * 0.5 + 0.5) * 255);
-      out[o + 1] = Math.round((ny * 0.5 + 0.5) * 255);
-      out[o + 2] = Math.round((nz * 0.5 + 0.5) * 255);
+      out[o] = Math.round((nx * invLen * 0.5 + 0.5) * 255);
+      out[o + 1] = Math.round((ny * invLen * 0.5 + 0.5) * 255);
+      out[o + 2] = Math.round((invLen * 0.5 + 0.5) * 255);
       out[o + 3] = rgba[o + 3];
     }
   }
@@ -239,17 +305,21 @@ export function renderLitSpritePixels(
       const dx = lx - px;
       const dy = -(ly - py);
       const dz = lz;
-      const lLen = Math.hypot(dx, dy, dz) || 1;
-      const ldx = dx / lLen;
-      const ldy = dy / lLen;
-      const ldz = dz / lLen;
+      const invLLen = 1 / (Math.sqrt(dx * dx + dy * dy + dz * dz) || 1);
+      const ldx = dx * invLLen;
+      const ldy = dy * invLLen;
+      const ldz = dz * invLLen;
 
       const ndotl = Math.max(0, nx * ldx + ny * ldy + nz * ldz);
       const hx = ldx;
       const hy = ldy;
       const hz = ldz + 1;
-      const hLen = Math.hypot(hx, hy, hz) || 1;
-      const spec = Math.pow(Math.max(0, (nx * hx + ny * hy + nz * hz) / hLen), 24) * specular;
+      const invHLen = 1 / (Math.sqrt(hx * hx + hy * hy + hz * hz) || 1);
+      const s = Math.max(0, (nx * hx + ny * hy + nz * hz) * invHLen);
+      const s2 = s * s;
+      const s4 = s2 * s2;
+      const s8 = s4 * s4;
+      const spec = (s8 * s8 * s8) * specular;
 
       const diffR = ambient + ndotl * intensity * lr;
       const diffG = ambient + ndotl * intensity * lg;

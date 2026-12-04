@@ -136,14 +136,18 @@ export const state = {
 
   currentTool: "pencil",
   brushSize: 1,
-  activeBrushPattern: "solid", // "solid" | "checker" | "diag" | "dots"
+  activeBrushPattern: "solid", // "solid" | "checker" | "diag" | "diag2" | "dots"
+  brushShape: "square", // "square" | "circle" | "line" | "lineV"
+  /** @type {{ x: number, y: number } | null} */
+  patternAnchor: null,
   activeCustomBrushId: null,
   customBrushMode: "color", // "color" | "tint"
   customBrushes: [],
   lineMode: "straight", // "straight" | "curve"
   /** @type {"solid" | "dotted" | "dashed" | "dashdot"} */
   lineStyle: "solid",
-  curveControlPoints: 1, // 1 | 2 | 3 puntos de curvatura
+  curveControlPoints: 1, // 1 | 2 | 3 puntos de curvatura (legacy)
+  vectorCurvePreview: null,
   fillPolygons: true,
   noiseBrushMode: "monochrome", // "monochrome" | "rgb" | "grayscale"
   currentColorIndex: 1,
@@ -165,6 +169,7 @@ export const state = {
   redoStack: [],
   maxHistory: 200,
   currentHistoryActionId: 0,
+  activeDocId: null,
 
   selection: null,
   floatingSelection: null, // { bgGrid, bgOutOfBounds, patch, w, h, mask, curX, curY }
@@ -183,7 +188,8 @@ export const state = {
   showRulers: true,
   showGridCoords: false,
   gridCoordsConfig: {
-    color: "#38bdf8",
+    color: "#030f14",
+    autoColor: true,
     opacity: 0.14,
     showGuides: true,
     showBadge: true,
@@ -217,10 +223,27 @@ export const state = {
     stepX: 8,
     stepY: 8,
     checkerContrast: 14,
+    autoColor: true,
+    color: "#38bdf8",
   },
   rulerConfig: {
     mode: "auto",
     step: 8,
+  },
+  symmetryGuidesConfig: {
+    color: "#030f14",
+    diagColor: "#a855f7",
+    autoColor: true,
+    thickness: 1.5,
+    opacity: 0.9,
+    lineStyle: "dashed",
+  },
+  paletteViewConfig: {
+    sortMode: "default",
+    sortDir: "asc",
+    onlyUsed: false,
+    swatchSize: "m",
+    boxHeight: null,
   },
   showPixelCursor: false,
   pixelCursorConfig: {
@@ -315,8 +338,8 @@ export function getGridDims() {
  * @param {number} [newHeight=newWidth]
  */
 export function setGridSize(newWidth, newHeight = newWidth) {
-  const w = Math.max(4, Math.min(MAX_GRID_DIM, Math.round(Number(newWidth) || 64)));
-  const h = Math.max(4, Math.min(MAX_GRID_DIM, Math.round(Number(newHeight) || w)));
+  const w = Math.max(1, Math.min(MAX_GRID_DIM, Math.round(Number(newWidth) || 64)));
+  const h = Math.max(1, Math.min(MAX_GRID_DIM, Math.round(Number(newHeight) || w)));
   state.gridWidth = w;
   state.gridHeight = h;
   state.gridSize = Math.max(w, h);
@@ -353,6 +376,9 @@ export function syncLinkedCelsForActiveLayer() {
     for (const l of frame?.layers || []) {
       if (l?.celGroupId === groupId) {
         l.grid = cloneGrid(state.grid);
+        if (activeLayer.tileGrid) {
+          l.tileGrid = cloneGrid(activeLayer.tileGrid);
+        }
         l.outOfBounds = Array.isArray(activeLayer.outOfBounds)
           ? activeLayer.outOfBounds.map((p) => [...p])
           : [];

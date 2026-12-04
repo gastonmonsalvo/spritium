@@ -1,4 +1,4 @@
-# Spritium (`v0.9.0-beta.7`)
+# Spritium (`v0.9.0-beta.8`)
 
 [English](./README.md) | [Español](./README.es.md)
 
@@ -31,7 +31,7 @@
 
 ### 2. Layers, Matrix Timeline & Animation
 * **Layers & Folders:** blend modes (`Normal`, `Multiply`, `Screen`, `Overlay`, `Darken`, `Lighten`, `Color Dodge`, `Color Burn`), per-layer opacity, multi-select (`Ctrl+Click`), locking, Drag & Drop, and inline renaming (`Double click` / `F2`).
-* **Non-Destructive Movement:** moving, rotating (`RotSprite`), or free-transforming (`Shift+T`) preserves out-of-bounds pixels per layer without clipping.
+* **Non-Destructive Movement:** moving, rotating (silhouette-preserving rotation), or free-transforming (`Shift+T`) preserves out-of-bounds pixels per layer without clipping.
 * **Matrix Timeline (`Matrix ^`):** expandable **Layers × Frames** grid with playback transport, **Frame Tags** with per-tag looping, **Linked Cels**, Drag & Drop, and **Onion Skin Pro** (adjustable opacity, Prev/Next range, and **Red / Blue** tinting).
 * **Multi-Format Export:** live preview, *Nearest-Neighbor* scaling (`1×–16×`), **Animated GIF** (100% client-side LZW), **PNG Strip** (`Row` / `Column` / `Grid N×M`), **Atlas (PNG + JSON)**, and `.spritium` project files.
 
@@ -100,7 +100,7 @@ Use **Help → Send Feedback / Report Bug** inside the app (it attaches steps an
 
 ## Beta Status & Community
 
-Spritium is currently in **public Beta (`v0.9.0-beta.7`)**. Core features are ready for production use, while active improvements and testing continue.
+Spritium is currently in **public Beta (`v0.9.0-beta.8`)**. Core features are ready for production use, while active improvements and testing continue.
 
 * **Discord:** Ask questions, share sprites, and report issues in our [Discord Community](https://discord.gg/cxPmhUNFPj).
 * **In-App Feedback:** **Help → Send Feedback / Report Bug** directly from the editor.

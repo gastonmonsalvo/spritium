@@ -72,9 +72,16 @@ function renderLineAndShapeOptions() {
         <button type="button" id="lineModeCurve" class="tool-btn" data-action="setLineMode" data-action-arg="curve" style="flex: 1; font-size: 10.5px; padding: 4px" data-i18n-title="title.line_curve" title="${tAttr("title.line_curve")}"><i data-lucide="spline" class="ui-icon-sm"></i><span data-i18n="opt.curve">${tAttr("opt.curve")}</span></button>
       </div>
       <div id="optLineStyleRow" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px">${lineStylesHtml}</div>
-      <div id="optCurvePoints" style="display: none; align-items: center; justify-content: space-between; gap: 4px">
-        <span style="font-size: 10px; color: var(--text-secondary)" data-i18n="opt.curve_points">${tAttr("opt.curve_points")}</span>
-        <div style="display: flex; gap: 3px">${curvePtsHtml}</div>
+      <div id="optVectorCurveActions" style="display: none; flex-direction: column; gap: 5px">
+        <div style="display: flex; gap: 4px">
+          <button type="button" class="tool-btn" data-action="toggleVectorCurveNodeMode" style="flex: 1.25; font-size: 11px; padding: 5px 6px; white-space: nowrap" data-i18n-title="title.curve_toggle_mode" title="${tAttr("title.curve_toggle_mode")}" data-i18n="opt.curve_toggle_mode">${tAttr("opt.curve_toggle_mode")}</button>
+          <button type="button" class="tool-btn" data-action="deleteVectorCurveNode" style="flex: 1; font-size: 11px; padding: 5px 6px; white-space: nowrap" data-i18n-title="title.curve_del_node" title="${tAttr("title.curve_del_node")}" data-i18n="opt.curve_del_node">${tAttr("opt.curve_del_node")}</button>
+        </div>
+        <button type="button" class="tool-btn" data-action="toggleVectorCurveClosed" style="width: 100%; font-size: 11px; padding: 5px 8px" data-i18n-title="title.curve_close" title="${tAttr("title.curve_close")}" data-i18n="opt.curve_close">${tAttr("opt.curve_close")}</button>
+        <div style="display: flex; gap: 4px">
+          <button type="button" class="btn-primary" data-action="commitVectorCurveAction" style="flex: 1.2; font-size: 11px; padding: 5px 8px" data-i18n-title="title.curve_apply" title="${tAttr("title.curve_apply")}" data-i18n="opt.apply">${tAttr("opt.apply")}</button>
+          <button type="button" class="tool-btn" data-action="cancelVectorCurveAction" style="flex: 1; font-size: 11px; padding: 5px 8px" data-i18n-title="title.curve_cancel" title="${tAttr("title.curve_cancel")}" data-i18n="opt.cancel">${tAttr("opt.cancel")}</button>
+        </div>
       </div>
     </div>
     <div id="optShapeSelector" style="display: none; gap: 4px">${shapeBtnsHtml}</div>
@@ -88,7 +95,7 @@ function renderLineAndShapeOptions() {
     <div id="optFilterSelector" style="display: none; gap: 4px">
       <button type="button" id="filterBtnBlur" class="tool-btn active" data-action="setTool" data-action-arg="blur" style="flex: 1; font-size: 10.5px; padding: 4px" data-i18n-title="title.blur" title="${tAttr("title.blur")}"><i data-lucide="droplet" class="ui-icon-sm"></i><span data-i18n="tool.blur_short">${tAttr("tool.blur_short")}</span></button>
       <button type="button" id="filterBtnJumble" class="tool-btn" data-action="setTool" data-action-arg="jumble" style="flex: 1; font-size: 10.5px; padding: 4px" data-i18n-title="title.jumble" title="${tAttr("title.jumble")}"><i data-lucide="shuffle" class="ui-icon-sm"></i><span data-i18n="tool.jumble_short">${tAttr("tool.jumble_short")}</span></button>
-      <button type="button" id="filterBtnNoise" class="tool-btn" data-action="setTool" data-action-arg="noise" style="flex: 1; font-size: 10.5px; padding: 4px" data-i18n-title="title.noise" title="${tAttr("title.noise")}"><i data-lucide="sparkles" class="ui-icon-sm"></i><span data-i18n="tool.noise_short">${tAttr("tool.noise_short")}</span></button>
+      <button type="button" id="filterBtnNoise" class="tool-btn" data-action="setTool" data-action-arg="noise" style="flex: 1; font-size: 10.5px; padding: 4px" data-i18n-title="title.noise" title="${tAttr("title.noise")}"><i data-lucide="grip" class="ui-icon-sm"></i><span data-i18n="tool.noise_short">${tAttr("tool.noise_short")}</span></button>
     </div>
     <div id="optNoiseBrushOptions" style="display: none; flex-direction: column; gap: 4px">
       <span style="font-size: 10px; color: var(--text-secondary)" data-i18n="opt.noise_mode">${tAttr("opt.noise_mode")}</span>
@@ -116,20 +123,20 @@ function renderBrushAndWandOptions() {
       </div>
       <input type="range" id="brushSizeInput" min="1" max="64" step="1" value="1" data-i18n-title="title.brush_range" title="${tAttr("title.brush_range")}" style="width: 100%; margin: 0" />
     </div>
+    <div id="brushSolidShapeRow" style="display: none; gap: 4px"></div>
     <div id="optCustomBrushes" style="display: flex; flex-direction: column; gap: 5px; border-top: 1px solid var(--border-subtle); padding-top: 6px">
       <div style="display: flex; align-items: center; justify-content: space-between; gap: 4px">
         <span data-i18n="opt.brushes_dithering" style="font-size: 10px; color: var(--text-secondary)">${tAttr("opt.brushes_dithering")}</span>
-        <button type="button" id="btnCustomBrushMode" class="tool-btn" data-action="toggleCustomBrushColorMode" data-i18n="opt.ink_primary" style="display: none; font-size: 9.5px; padding: 2px 5px" data-i18n-title="title.ink_toggle" title="${tAttr("title.ink_toggle")}">${tAttr("opt.ink_primary")}</button>
+        <button type="button" id="btnCustomBrushMode" class="tool-btn" data-action="toggleCustomBrushColorMode" style="display: none; font-size: 9.5px; padding: 2px 5px" data-i18n-title="title.ink_toggle" title="${tAttr("title.ink_toggle")}">${tAttr("opt.ink_primary")}</button>
       </div>
       <div id="brushPatternPresets" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px"></div>
-      <div id="brushDiagDirRow" style="display: none; gap: 4px"></div>
       <div id="customBrushPicker" class="brush-picker">
         <button type="button" id="btnCustomBrushDropdown" class="brush-picker-trigger" aria-expanded="false" aria-controls="customBrushDropdownMenu" data-i18n-title="title.custom_brush" title="${tAttr("title.custom_brush")}">
           <canvas id="activeCustomBrushThumb" class="brush-thumb-sm" width="18" height="18" style="display: none"></canvas>
-          <span id="activeCustomBrushLabel" class="brush-picker-label" data-i18n="opt.custom_none">${tAttr("opt.custom_none")}</span>
+          <span id="activeCustomBrushLabel" class="brush-picker-label">${tAttr("opt.custom_none")}</span>
           <span class="brush-picker-arrow" aria-hidden="true">▾</span>
         </button>
-        <div id="customBrushDropdownMenu" class="brush-picker-menu" role="listbox" aria-label="Pinceles personalizados">
+        <div id="customBrushDropdownMenu" class="brush-picker-menu" role="listbox" data-i18n-aria-label="opt.saved_brushes" aria-label="${tAttr("opt.saved_brushes")}">
           <div class="brush-picker-menu-header"><span data-i18n="opt.saved_brushes">${tAttr("opt.saved_brushes")}</span></div>
           <div id="userBrushesList" class="brush-picker-list"></div>
         </div>
@@ -138,7 +145,7 @@ function renderBrushAndWandOptions() {
       <div style="display: flex; gap: 3px">
         <button type="button" class="tool-btn" data-action="createBrushFromSelection" style="flex: 1.3; font-size: 10px; padding: 3px 4px" data-i18n-title="title.brush_from_sel" title="${tAttr("title.brush_from_sel")}" data-i18n="opt.from_sel">${tAttr("opt.from_sel")}</button>
         <button type="button" class="tool-btn" data-action="openCustomBrushDialog" style="flex: 1; font-size: 10px; padding: 3px 4px" data-i18n-title="title.brush_load" title="${tAttr("title.brush_load")}" data-i18n="opt.load">${tAttr("opt.load")}</button>
-        <button type="button" class="tool-btn" data-action="exportCustomBrushes" style="flex: 1; font-size: 10px; padding: 3px 4px" data-i18n-title="title.brush_export" title="${tAttr("title.brush_export")}">Exp</button>
+        <button type="button" class="tool-btn" data-action="exportCustomBrushes" style="flex: 1; font-size: 10px; padding: 3px 4px" data-i18n-title="title.brush_export" title="${tAttr("title.brush_export")}" data-i18n="opt.export_short">${tAttr("opt.export_short")}</button>
       </div>
     </div>
     <div id="optSprayOptions" style="display: none; flex-direction: column; gap: 4px">
@@ -225,19 +232,26 @@ export function renderTilesetModule() {
     </section>`;
 }
 
+const RADIAL_90_SVG_ICON = `<svg class="ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="2.5" x2="12" y2="21.5"/><line x1="2.5" y1="12" x2="21.5" y2="12"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/></svg>`;
+const RADIAL_45_SVG_ICON = `<svg class="ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="12" y1="2.5" x2="12" y2="21.5"/><line x1="2.5" y1="12" x2="21.5" y2="12"/><line x1="5.3" y1="5.3" x2="18.7" y2="18.7"/><line x1="18.7" y1="5.3" x2="5.3" y2="18.7"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/></svg>`;
+
 /** Renderiza los módulos de Simetría, Transformaciones, Zoom y barra de Logs. */
 export function renderUtilityModules() {
   const alignBtnsHtml = renderList(ALIGN_BUTTON_ITEMS, (a) => `<button type="button" class="tool-btn" data-action="alignAction" data-action-arg="${a.arg}" style="flex: ${a.flex}" data-i18n-title="${a.titleKey}" title="${tAttr(a.titleKey)}"><i data-lucide="${a.icon}" class="ui-icon-sm"></i>${a.emptySpan ? "<span></span>" : ""}</button>`);
   return `
     <section id="moduleSymmetry" class="dock-module">
       ${renderModuleHeader("symmetryModuleHeader", "title.drag_sym", "section.symmetry_view", "btnFloatSymmetry", "title.float_sym")}
-      <div class="module-grid-actions">
+      <div class="sym-grid-row-2">
         <button type="button" class="tool-btn" id="toolMirrorH" data-action="toggleMirrorH" data-i18n-title="title.mirror_x" title="${tAttr("title.mirror_x")}"><i data-lucide="flip-horizontal-2" class="ui-icon-sm"></i><span data-i18n="btn.mirror_x">${tAttr("btn.mirror_x")}</span></button>
         <button type="button" class="tool-btn" id="toolMirrorV" data-action="toggleMirrorV" data-i18n-title="title.mirror_y" title="${tAttr("title.mirror_y")}"><i data-lucide="flip-vertical-2" class="ui-icon-sm"></i><span data-i18n="btn.mirror_y">${tAttr("btn.mirror_y")}</span></button>
+      </div>
+      <div class="sym-grid-row-2">
         <button type="button" class="tool-btn" id="toolMirrorDiagMain" data-action="toggleMirrorDiagMain" data-i18n-title="title.mirror_diag_main" title="${tAttr("title.mirror_diag_main")}"><span>╲</span></button>
         <button type="button" class="tool-btn" id="toolMirrorDiagAnti" data-action="toggleMirrorDiagAnti" data-i18n-title="title.mirror_diag_anti" title="${tAttr("title.mirror_diag_anti")}"><span>╱</span></button>
-        <button type="button" class="tool-btn" id="toolMirrorRadial90" data-action="toggleMirrorRadial" data-action-arg="rot90" data-i18n-title="title.mirror_r90" title="${tAttr("title.mirror_r90")}"><i data-lucide="refresh-cw" class="ui-icon-sm"></i><span>90°</span></button>
-        <button type="button" class="tool-btn" id="toolMirrorRadial45" data-action="toggleMirrorRadial" data-action-arg="oct45" data-i18n-title="title.mirror_r45" title="${tAttr("title.mirror_r45")}"><i data-lucide="sparkles" class="ui-icon-sm"></i><span>45°</span></button>
+      </div>
+      <div class="sym-grid-row-3">
+        <button type="button" class="tool-btn" id="toolMirrorRadial90" data-action="toggleMirrorRadial" data-action-arg="rot90" data-i18n-title="title.mirror_r90" title="${tAttr("title.mirror_r90")}">${RADIAL_90_SVG_ICON}<span>90°</span></button>
+        <button type="button" class="tool-btn" id="toolMirrorRadial45" data-action="toggleMirrorRadial" data-action-arg="oct45" data-i18n-title="title.mirror_r45" title="${tAttr("title.mirror_r45")}">${RADIAL_45_SVG_ICON}<span>45°</span></button>
         <button type="button" class="tool-btn active" id="btnToggleGrid" data-action="toggleGrid" data-i18n-title="title.grid_btn" title="${tAttr("title.grid_btn")}"><i data-lucide="grid-3x3" class="ui-icon-sm"></i><span data-i18n="btn.grid">${tAttr("btn.grid")}</span></button>
       </div>
       <div id="symmetryConfigBox" class="panel-section-card" style="display: none; flex-direction: column; gap: 5px; padding: 6px; margin-top: 2px">

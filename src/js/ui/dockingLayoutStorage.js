@@ -3,7 +3,16 @@
  */
 
 import { setStatus } from "./status.js";
+import { isMobileViewport } from "./viewport.js";
 import { i18n } from "../i18n/I18nService.js";
+import { renderPreview } from "../canvas/canvas.js";
+import {
+  computeDefaultFloatPosition,
+  clampFloatingPosition,
+  computeFloatAnchor,
+  resolveReclampedFloatTarget,
+  parseSavedLayoutPayload,
+} from "./dockingLayoutCore.js";
 
 export const LAYOUT_STORAGE_KEY = "spritium_layout_v2";
 const LEGACY_LAYOUT_STORAGE_KEY = "spritium_layout_v1";
@@ -15,6 +24,7 @@ export const DOCK_MODULES = [
   { id: "moduleTransforms", headerId: "transformsModuleHeader", btnId: "btnFloatTransforms", defaultSide: "left" },
   { id: "moduleZoom", headerId: "zoomModuleHeader", btnId: "btnFloatZoom", defaultSide: "left" },
   { id: "moduleColors", headerId: "colorsModuleHeader", btnId: "btnFloatColors", defaultSide: "right" },
+  { id: "moduleHueShift", headerId: "hueShiftModuleHeader", btnId: "btnFloatHueShift", defaultSide: "right" },
   { id: "moduleLayers", headerId: "layersModuleHeader", btnId: "btnFloatLayers", defaultSide: "right" },
   { id: "modulePreview", headerId: "previewModuleHeader", btnId: "btnFloatPreview", defaultSide: "right", defaultFloat: true },
   { id: "moduleFrames", headerId: "framesModuleHeader", btnId: "btnFloatFrames", defaultSide: "bottom" },
@@ -24,11 +34,7 @@ export const DOCK_MODULES = [
 export function getDefaultFloatPosition(moduleEl) {
   const ws = document.getElementById("workspace");
   const rect = ws?.getBoundingClientRect();
-  const w = moduleEl?.offsetWidth || 152;
-  if (rect && rect.width > 0) {
-    return { left: Math.max(12, Math.round(rect.right - w - 14)), top: Math.max(48, Math.round(rect.top + 12)) };
-  }
-  return { left: Math.max(12, window.innerWidth - w - 340), top: 52 };
+  return computeDefaultFloatPosition(rect, moduleEl?.offsetWidth || 164, window.innerWidth);
 }
 
 /** Oculta los contenedores laterales cuando todos sus módulos están flotando. */
@@ -111,47 +117,43 @@ export function dockModuleTo(moduleEl, side, floatBtn, { persist = true, targetE
   moduleEl.style.left = ""; moduleEl.style.top = ""; moduleEl.style.width = ""; moduleEl.style.height = "";
   if (floatBtn) { floatBtn.classList.remove("active"); floatBtn.title = i18n.t("dock.float_title"); }
   syncDockContainersVisibility();
+  if (moduleEl.id === "modulePreview") {
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => renderPreview());
+    else renderPreview();
+  }
   if (persist) saveLayoutState();
 }
 
 function saveFloatAnchor(moduleEl, left, top) {
-  const w = moduleEl.offsetWidth || 276;
-  const h = moduleEl.offsetHeight || 160;
-  const vw = window.innerWidth || 1280;
-  const vh = window.innerHeight || 800;
-  if (left + w / 2 > vw / 2) {
-    moduleEl.dataset.anchorXEdge = "right";
-    moduleEl.dataset.anchorXVal = String(Math.round(vw - left));
-  } else {
-    moduleEl.dataset.anchorXEdge = "left";
-    moduleEl.dataset.anchorXVal = String(Math.round(left));
-  }
-  if (top + h / 2 > vh / 2) {
-    moduleEl.dataset.anchorYEdge = "bottom";
-    moduleEl.dataset.anchorYVal = String(Math.round(vh - top));
-  } else {
-    moduleEl.dataset.anchorYEdge = "top";
-    moduleEl.dataset.anchorYVal = String(Math.round(top));
-  }
+  const anchor = computeFloatAnchor({
+    left,
+    top,
+    width: moduleEl.offsetWidth || 276,
+    height: moduleEl.offsetHeight || 160,
+    viewportW: window.innerWidth || 1280,
+    viewportH: window.innerHeight || 800,
+  });
+  moduleEl.dataset.anchorXEdge = anchor.anchorXEdge;
+  moduleEl.dataset.anchorXVal = String(anchor.anchorXVal);
+  moduleEl.dataset.anchorYEdge = anchor.anchorYEdge;
+  moduleEl.dataset.anchorYVal = String(anchor.anchorYVal);
 }
 
 /** Recalcula la posición flotante dentro del viewport actual manteniendo el ancla original. */
 export function reclampFloatingModule(moduleEl, floatBtn) {
   if (!moduleEl || !moduleEl.classList.contains("module-floating")) return;
-  const vw = window.innerWidth || 1280;
-  const vh = window.innerHeight || 800;
   const rect = moduleEl.getBoundingClientRect();
-  const hasX = moduleEl.dataset.anchorXVal !== undefined;
-  const hasY = moduleEl.dataset.anchorYVal !== undefined;
-  const xVal = Number(moduleEl.dataset.anchorXVal);
-  const yVal = Number(moduleEl.dataset.anchorYVal);
-  const targetLeft = hasX
-    ? (moduleEl.dataset.anchorXEdge === "right" ? vw - xVal : xVal)
-    : rect.left;
-  const targetTop = hasY
-    ? (moduleEl.dataset.anchorYEdge === "bottom" ? vh - yVal : yVal)
-    : rect.top;
-  floatModuleAt(moduleEl, floatBtn, targetLeft, targetTop, { persist: false, updateAnchor: false });
+  const target = resolveReclampedFloatTarget({
+    anchorXEdge: moduleEl.dataset.anchorXEdge,
+    anchorXVal: moduleEl.dataset.anchorXVal,
+    anchorYEdge: moduleEl.dataset.anchorYEdge,
+    anchorYVal: moduleEl.dataset.anchorYVal,
+    fallbackLeft: rect.left,
+    fallbackTop: rect.top,
+    viewportW: window.innerWidth || 1280,
+    viewportH: window.innerHeight || 800,
+  });
+  floatModuleAt(moduleEl, floatBtn, target.left, target.top, { persist: false, updateAnchor: false });
 }
 
 /** Desacopla un módulo y lo posiciona flotando en `(left, top)`. */
@@ -162,20 +164,28 @@ export function floatModuleAt(moduleEl, floatBtn, left, top, { persist = true, w
   moduleEl.classList.add("module-floating");
   if (width) moduleEl.style.width = `${width}px`;
   if (height) moduleEl.style.height = `${height}px`;
-  const maxX = Math.max(8, window.innerWidth - (moduleEl.offsetWidth || 276) - 8);
-  const maxY = Math.max(44, window.innerHeight - 90);
-  const clampedLeft = Math.max(8, Math.min(maxX, left));
-  const clampedTop = Math.max(44, Math.min(maxY, top));
-  moduleEl.style.left = `${clampedLeft}px`;
-  moduleEl.style.top = `${clampedTop}px`;
-  if (updateAnchor) saveFloatAnchor(moduleEl, clampedLeft, clampedTop);
+  const clamped = clampFloatingPosition({
+    left,
+    top,
+    width: moduleEl.offsetWidth || 276,
+    height: moduleEl.offsetHeight || 168,
+    viewportW: window.innerWidth,
+    viewportH: window.innerHeight,
+  });
+  moduleEl.style.left = `${clamped.left}px`;
+  moduleEl.style.top = `${clamped.top}px`;
+  if (updateAnchor) saveFloatAnchor(moduleEl, clamped.left, clamped.top);
   if (floatBtn) { floatBtn.classList.add("active"); floatBtn.title = "Re-acoplar o arrastrar a un borde"; }
   syncDockContainersVisibility();
+  if (moduleEl.id === "modulePreview") {
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => renderPreview());
+    else renderPreview();
+  }
   if (persist) saveLayoutState();
 }
 
 function applyDefaultFloatingModules() {
-  if (typeof window !== "undefined" && window.innerWidth <= 860) return;
+  if (isMobileViewport()) return;
   for (const def of DOCK_MODULES) {
     if (!def.defaultFloat) continue;
     const el = document.getElementById(def.id);
@@ -185,23 +195,15 @@ function applyDefaultFloatingModules() {
   }
 }
 
-function readLayoutRaw() {
-  let raw = localStorage.getItem(LAYOUT_STORAGE_KEY);
-  if (raw) return raw;
-  const legacyRaw = localStorage.getItem(LEGACY_LAYOUT_STORAGE_KEY);
-  if (!legacyRaw) return null;
-  const parsed = JSON.parse(legacyRaw);
-  if (parsed && typeof parsed === "object") { delete parsed.modulePreview; return JSON.stringify(parsed); }
-  return null;
-}
-
 /** Restaura la disposición acoplada o flotante de los módulos desde localStorage. */
 export function restoreLayoutState() {
   try {
-    const raw = readLayoutRaw();
-    if (!raw) { applyDefaultFloatingModules(); syncDockContainersVisibility(); return; }
-    const parsed = JSON.parse(raw);
-    const isMobile = typeof window !== "undefined" && window.innerWidth <= 860;
+    const parsed = parseSavedLayoutPayload(
+      localStorage.getItem(LAYOUT_STORAGE_KEY),
+      localStorage.getItem(LEGACY_LAYOUT_STORAGE_KEY),
+    );
+    if (!parsed) { applyDefaultFloatingModules(); syncDockContainersVisibility(); return; }
+    const isMobile = isMobileViewport();
     const orderedDefs = [...DOCK_MODULES].sort((a, b) => (parsed?.[a.id]?.order ?? 99) - (parsed?.[b.id]?.order ?? 99));
     for (const def of orderedDefs) {
       const el = document.getElementById(def.id), floatBtn = document.getElementById(def.btnId), cfg = parsed?.[def.id];
@@ -231,7 +233,7 @@ export function resetDockedPanels() {
   for (const def of DOCK_MODULES) {
     const el = document.getElementById(def.id), floatBtn = document.getElementById(def.btnId);
     if (el) {
-      el.classList.remove("is-pinned", "preview-minimized", "collapsed");
+      el.classList.remove("is-pinned", "collapsed");
       el.style.left = "";
       el.style.top = "";
       el.style.width = "";

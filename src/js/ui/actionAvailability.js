@@ -40,12 +40,17 @@ export function syncActionAvailability() {
 
 let initialized = false;
 let syncQueued = false;
+let lastScheduledCtxKey = "";
 
 function scheduleSyncActionAvailability() {
   if (syncQueued) return;
   syncQueued = true;
   queueMicrotask(() => {
     syncQueued = false;
+    const ctx = buildActionContext();
+    const ctxKey = `${i18n.lang || ""}|${ctx.canUndo ? 1 : 0}${ctx.canRedo ? 1 : 0}${ctx.hasSelection ? 1 : 0}${ctx.hasClipboard ? 1 : 0}${ctx.locked ? 1 : 0}${ctx.canMergeDown ? 1 : 0}${ctx.multiSelected ? 1 : 0}${ctx.isTilemap ? 1 : 0}${ctx.hasFrames ? 1 : 0}${ctx.isPlaying ? 1 : 0}${ctx.freeTransform ? 1 : 0}`;
+    if (ctxKey === lastScheduledCtxKey) return;
+    lastScheduledCtxKey = ctxKey;
     syncActionAvailability();
   });
 }

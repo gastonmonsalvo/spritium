@@ -16,6 +16,7 @@ import * as ly from "../workspace/layers.js";
 import * as fr from "../workspace/frames.js";
 import * as pm from "../workspace/paletteManager.js";
 import * as pio from "../workspace/paletteIO.js";
+import { toggleHueShiftPanel } from "../workspace/hueShiftUI.js";
 import * as sa from "../workspace/spriteActions.js";
 import * as em from "../workspace/exportModal.js";
 import * as fb from "../workspace/folderBrowser.js";
@@ -82,6 +83,10 @@ function buildWorkspaceActions() {
     swapPrimarySecondaryColors: pm.swapPrimarySecondaryColors,
     resetSecondaryColorToTransparent: pm.resetSecondaryColorToTransparent,
     openSlotColorPicker: pm.openSlotColorPicker,
+    setPaletteSortMode: (e) => pm.setPaletteSortMode(typeof e === "string" ? e : e?.target?.value),
+    togglePaletteSortDir: pm.togglePaletteSortDir,
+    togglePaletteOnlyUsed: pm.togglePaletteOnlyUsed,
+    setPaletteSwatchSize: pm.setPaletteSwatchSize,
     prepareFreeColor: pm.prepareFreeColor,
     reduceCurrentPaletteColors: (n) => pio.reduceCurrentPaletteColors(typeof n === "number" ? n : null),
     openPaletteDialog: () => document.getElementById("paletteFileInput")?.click(),
@@ -126,6 +131,7 @@ function buildWorkspaceActions() {
     closeTagModal: tx.closeTagModal,
     confirmCreateFrameTag: tx.confirmCreateFrameTag,
     toggleTilesetPanel: tm.toggleTilesetPanel,
+    toggleHueShiftPanel,
     openNewTilemapModal: tm.openNewTilemapModal,
     openConvertLayerToTilemapModal: (layerIndex) =>
       tm.openConvertLayerToTilemapModal(typeof layerIndex === "number" ? layerIndex : undefined),
@@ -177,6 +183,17 @@ export function registerAppActions() {
     },
     undoPolygonVertexAction: () => TOOL_STRATEGIES.polygon?.undoLastVertex?.(),
     cancelPolygonAction: () => TOOL_STRATEGIES.polygon?.cancelPolygon?.(),
+    toggleVectorCurveNodeMode: () => TOOL_STRATEGIES.line?.toggleSelectedCurveNodeMode?.(),
+    deleteVectorCurveNode: () => TOOL_STRATEGIES.line?.deleteSelectedCurveNode?.(),
+    toggleVectorCurveClosed: () => TOOL_STRATEGIES.line?.toggleCurveClosed?.(),
+    commitVectorCurveAction: () => {
+      if (TOOL_STRATEGIES.line?.commitBend?.()) {
+        if (state.layers?.[state.activeLayerIndex]?.type === "tilemap") tm.reconcileActiveTilemapLayer();
+        tx.syncLinkedCelsForActiveLayer();
+        pm.syncCanvasColorsToPalette();
+      }
+    },
+    cancelVectorCurveAction: () => TOOL_STRATEGIES.line?.cancelBend?.(),
     selectActiveFilterTool: ui.selectActiveFilterTool,
     setNoiseBrushMode: ui.setNoiseBrushMode,
     setLineMode: ui.setLineMode,
@@ -258,10 +275,21 @@ export function registerAppActions() {
     openProjectDialog: openProjectWithPicker,
     openImageDialog: () => document.getElementById("fileInput")?.click(),
     reopenImportOptions: ln.reopenImportOptionsModal,
-    openCustomResModal: () => document.getElementById("customResModal")?.classList.add("open"),
+    openCustomResModal: () => {
+      const modal = document.getElementById("customResModal");
+      if (!modal) return;
+      modal.classList.add("open");
+      ui.syncCustomResModalUI();
+      ui.refreshIcons(modal);
+    },
     closeCustomResModal: () => document.getElementById("customResModal")?.classList.remove("open"),
+    applyCustomResPresetSelection: ui.applyCustomResPresetSelection,
+    syncCustomResModalUI: ui.syncCustomResModalUI,
+    swapCustomResDims: () => ui.swapResolutionInputs("customResW", "customResH", "customResScaleInfo", ui.syncCustomResModalUI),
     submitCustomResModal: () => {
-      sa.changeResolution(document.getElementById("customResW")?.value, document.getElementById("customResH")?.value);
+      const check = ui.validateResolutionInputs("customResW", "customResH", "customResError");
+      if (!check.ok) return;
+      sa.changeResolution(check.w, check.h);
       document.getElementById("customResModal")?.classList.remove("open");
     },
     openLauncherFileInput: () => document.getElementById("launcherFileInput")?.click(),

@@ -3,8 +3,10 @@
  */
 
 import { state, subscribe } from "../core/state.js";
+import { renderAll } from "../canvas/canvas.js";
 import { setStatus } from "../ui/status.js";
 import { i18n } from "../i18n/I18nService.js";
+import { BRUSH_SIZE_TOOLS, SOLID_SHAPE_ONLY_TOOLS } from "./toolStateCore.js";
 import {
   BUILTIN_BRUSH_PATTERNS,
   loadUserBrushes,
@@ -146,7 +148,9 @@ function syncCustomBrushesActiveUI() {
     const activePat = state.activeCustomBrushId ? null : state.activeBrushPattern || "solid";
     for (const btn of patContainer.querySelectorAll("[data-pattern-id]")) {
       const htmlBtn = /** @type {HTMLElement} */ (btn);
-      htmlBtn.classList.toggle("active", htmlBtn.dataset.patternId === activePat);
+      const pid = htmlBtn.dataset.patternId;
+      const isDiagGroup = pid === "diag" && (activePat === "diag" || activePat === "diag2");
+      htmlBtn.classList.toggle("active", isDiagGroup || pid === activePat);
     }
   }
 
@@ -186,9 +190,22 @@ function syncCustomBrushesActiveUI() {
   }
 }
 
-function buildPatternIconSvg(patternId) {
+function buildBrushShapeSvg(shape = "square") {
+  if (shape === "circle") {
+    return '<svg width="14" height="14" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><circle cx="6" cy="6" r="4.8"/></svg>';
+  }
+  if (shape === "line") {
+    return '<svg width="14" height="14" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><rect x="1" y="4.7" width="10" height="2.6" rx="0.6"/></svg>';
+  }
+  if (shape === "lineV") {
+    return '<svg width="14" height="14" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><rect x="4.7" y="1" width="2.6" height="10" rx="0.6"/></svg>';
+  }
+  return '<svg width="14" height="14" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><rect x="1" y="1" width="10" height="10" rx="1"/></svg>';
+}
+
+function buildPatternIconSvg(patternId, brushShape = "square") {
   if (!patternId || patternId === "solid") {
-    return '<svg width="14" height="14" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true"><rect x="1" y="1" width="10" height="10" rx="1"/></svg>';
+    return buildBrushShapeSvg(brushShape);
   }
   if (patternId === "dots") {
     return (
@@ -215,48 +232,115 @@ function buildPatternIconSvg(patternId) {
 }
 
 let lastDiagPattern = "diag";
+let lastLineShape = "line";
+
+const SOLID_SHAPE_CYCLE = ["square", "circle", "line", "lineV"];
 
 /**
  * Renderiza la grilla de patrones integrados y pinceles personalizados.
  */
 export function renderCustomBrushesUI() {
   const patContainer = document.getElementById("brushPatternPresets");
-  const diagRow = document.getElementById("brushDiagDirRow");
+  const shapeRow = document.getElementById("brushSolidShapeRow");
   const activePat = state.activeCustomBrushId ? null : state.activeBrushPattern || "solid";
+  const activeShape = state.brushShape || "square";
   if (activePat === "diag" || activePat === "diag2") lastDiagPattern = activePat;
+  if (activeShape === "line" || activeShape === "lineV") lastLineShape = activeShape;
 
   if (patContainer) {
-    patContainer.innerHTML = "";
+    if (patContainer.dataset.built !== "1") {
+      patContainer.dataset.built = "1";
+      patContainer.innerHTML = "";
+      for (const p of BUILTIN_BRUSH_PATTERNS) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.dataset.patternId = p.id;
+        btn.style.cssText = "padding: 4px 2px; display: inline-flex; align-items: center; justify-content: center;";
+        btn.addEventListener("click", () => {
+          const curPat = state.activeCustomBrushId ? null : state.activeBrushPattern || "solid";
+          if (p.id === "diag") {
+            const isDiag = curPat === "diag" || curPat === "diag2";
+            const nextDiag = isDiag ? (curPat === "diag" ? "diag2" : "diag") : lastDiagPattern;
+            lastDiagPattern = nextDiag;
+            setBrushPattern(nextDiag);
+          } else if (p.id === "solid") {
+            if (curPat === "solid") {
+              const curIdx = SOLID_SHAPE_CYCLE.indexOf(state.brushShape || "square");
+              state.brushShape = SOLID_SHAPE_CYCLE[(curIdx + 1) % SOLID_SHAPE_CYCLE.length];
+            } else {
+              setBrushPattern("solid");
+            }
+          } else {
+            setBrushPattern(p.id);
+          }
+          renderCustomBrushesUI();
+          if (state.showPixelCursor) renderAll();
+        });
+        patContainer.appendChild(btn);
+      }
+    }
+
     for (const p of BUILTIN_BRUSH_PATTERNS) {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.dataset.patternId = p.id;
+      const btn = patContainer.querySelector(`[data-pattern-id="${p.id}"]`);
+      if (!btn) continue;
       const isDiagGroup = p.id === "diag" && (activePat === "diag" || activePat === "diag2");
       const isActive = isDiagGroup || activePat === p.id;
       btn.className = `tool-btn${isActive ? " active" : ""}`;
-      btn.style.cssText = "padding: 4px 2px; display: inline-flex; align-items: center; justify-content: center;";
       const effectivePat = isDiagGroup ? activePat : p.id;
       const label = i18n.t(effectivePat === "diag2" ? "brush.pat_diag2" : p.labelKey);
       const title = i18n.t(effectivePat === "diag2" ? "brush.pat_diag2_title" : p.titleKey);
-      btn.title = `${label} — ${title}`;
+      btn.setAttribute("title", `${label} — ${title}`);
       btn.setAttribute("aria-label", label);
-      btn.innerHTML = buildPatternIconSvg(effectivePat);
-      btn.addEventListener("click", () => {
-        setBrushPattern(p.id === "diag" ? lastDiagPattern : p.id);
-        renderCustomBrushesUI();
-      });
-      patContainer.appendChild(btn);
+      btn.innerHTML = buildPatternIconSvg(effectivePat, activeShape);
     }
   }
 
-  if (diagRow) {
-    const showDiagDir = activePat === "diag" || activePat === "diag2";
-    diagRow.style.display = showDiagDir ? "flex" : "none";
-    diagRow.innerHTML = "";
-    if (showDiagDir) {
+  if (shapeRow) {
+    const supportsShapeTip = BRUSH_SIZE_TOOLS.has(state.currentTool) && state.currentTool !== "spray";
+    const isSolidOnlyTool = SOLID_SHAPE_ONLY_TOOLS.has(state.currentTool);
+    const isSolid = supportsShapeTip && (isSolidOnlyTool || activePat === "solid");
+    const isDiag = supportsShapeTip && !isSolidOnlyTool && (activePat === "diag" || activePat === "diag2");
+    shapeRow.style.display = isSolid || isDiag ? "flex" : "none";
+    shapeRow.innerHTML = "";
+    if (isSolid) {
+      const effectiveLineShape = activeShape === "lineV" ? "lineV" : activeShape === "line" ? "line" : lastLineShape;
+      for (const sh of [
+        { id: "square", labelKey: "brush.shape_square" },
+        { id: "circle", labelKey: "brush.shape_circle" },
+        { id: "line", labelKey: effectiveLineShape === "lineV" ? "brush.shape_line_v" : "brush.shape_line" },
+      ]) {
+        const isLineBtn = sh.id === "line";
+        const isBtnActive = isLineBtn
+          ? activeShape === "line" || activeShape === "lineV"
+          : activeShape === sh.id;
+        const iconShape = isLineBtn ? effectiveLineShape : sh.id;
+        const b = document.createElement("button");
+        b.type = "button";
+        b.dataset.brushShape = isLineBtn ? effectiveLineShape : sh.id;
+        b.className = `tool-btn${isBtnActive ? " active" : ""}`;
+        b.style.cssText = "flex: 1; padding: 4px 6px; display: inline-flex; align-items: center; justify-content: center;";
+        const lbl = i18n.t(sh.labelKey);
+        b.title = lbl;
+        b.setAttribute("aria-label", lbl);
+        b.innerHTML = buildBrushShapeSvg(iconShape);
+        b.addEventListener("click", () => {
+          if (isLineBtn) {
+            const cur = state.brushShape || "square";
+            const next = cur === "line" ? "lineV" : cur === "lineV" ? "line" : lastLineShape;
+            lastLineShape = next;
+            state.brushShape = next;
+          } else {
+            state.brushShape = sh.id;
+          }
+          renderCustomBrushesUI();
+          if (state.showPixelCursor) renderAll();
+        });
+        shapeRow.appendChild(b);
+      }
+    } else if (isDiag) {
       for (const dir of [
-        { id: "diag", labelKey: "brush.pat_diag", titleKey: "brush.pat_diag_title", symbol: "╱" },
-        { id: "diag2", labelKey: "brush.pat_diag2", titleKey: "brush.pat_diag2_title", symbol: "╲" },
+        { id: "diag", labelKey: "brush.pat_diag", titleKey: "brush.pat_diag_title" },
+        { id: "diag2", labelKey: "brush.pat_diag2", titleKey: "brush.pat_diag2_title" },
       ]) {
         const b = document.createElement("button");
         b.type = "button";
@@ -266,10 +350,12 @@ export function renderCustomBrushesUI() {
         b.setAttribute("aria-label", i18n.t(dir.labelKey));
         b.innerHTML = buildPatternIconSvg(dir.id);
         b.addEventListener("click", () => {
+          lastDiagPattern = dir.id;
           setBrushPattern(dir.id);
           renderCustomBrushesUI();
+          if (state.showPixelCursor) renderAll();
         });
-        diagRow.appendChild(b);
+        shapeRow.appendChild(b);
       }
     }
   }
@@ -356,6 +442,8 @@ export function initCustomBrushes() {
   loadUserBrushes();
   subscribe("brushes:changed", renderCustomBrushesUI);
   subscribe("brushes:active", syncCustomBrushesActiveUI);
+  subscribe("tool:changed", renderCustomBrushesUI);
+  i18n.addEventListener("langchange", renderCustomBrushesUI);
 
   const input = /** @type {HTMLInputElement|null} */ (document.getElementById("brushFileInput"));
   input?.addEventListener("change", (e) => {

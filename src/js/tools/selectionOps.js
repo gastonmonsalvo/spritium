@@ -3,7 +3,7 @@
  */
 
 import { state, getGridDims } from "../core/state.js";
-import { renderAll } from "../canvas/canvas.js";
+import { renderAll, markActiveLayerDirtyRect } from "../canvas/canvas.js";
 import { parseColorToRgb } from "../core/color.js";
 
 // --- REGIÓN ACTIVA Y SELECCIÓN BOOLEANA ---
@@ -94,50 +94,122 @@ export function combineSelections(baseSel, newSel, mode = "replace") {
   const maxX = Math.max(baseSel.x + baseSel.w - 1, newSel.x + newSel.w - 1);
   const maxY = Math.max(baseSel.y + baseSel.h - 1, newSel.y + newSel.h - 1);
 
-  let tMinX = maxX + 1;
-  let tMinY = maxY + 1;
-  let tMaxX = minX - 1;
-  let tMaxY = minY - 1;
-
   const fullW = maxX - minX + 1;
   const fullH = maxY - minY + 1;
   const temp = new Uint8Array(fullW * fullH);
 
-  for (let gy = minY; gy <= maxY; gy++) {
-    for (let gx = minX; gx <= maxX; gx++) {
-      const inA = isPointInSelectionObj(baseSel, gx, gy);
-      const inB = isPointInSelectionObj(newSel, gx, gy);
-      const keep =
-        mode === "add"
-          ? inA || inB
-          : mode === "subtract"
-            ? inA && !inB
-            : inA && inB;
-      if (keep) {
-        temp[(gy - minY) * fullW + (gx - minX)] = 1;
-        if (gx < tMinX) tMinX = gx;
-        if (gx > tMaxX) tMaxX = gx;
-        if (gy < tMinY) tMinY = gy;
-        if (gy > tMaxY) tMaxY = gy;
+  // Pintar baseSel directamente sobre su sub-rectángulo (bit 1)
+  const bxOff = baseSel.x - minX;
+  const byOff = baseSel.y - minY;
+  const bMask = baseSel.mask;
+  if (!bMask) {
+    for (let r = 0; r < baseSel.h; r++) {
+      const rowOff = (byOff + r) * fullW + bxOff;
+      temp.fill(1, rowOff, rowOff + baseSel.w);
+    }
+  } else {
+    for (let r = 0; r < baseSel.h; r++) {
+      const dstOff = (byOff + r) * fullW + bxOff;
+      const srcOff = r * baseSel.w;
+      for (let c = 0; c < baseSel.w; c++) {
+        if (bMask[srcOff + c] === 1) temp[dstOff + c] = 1;
       }
     }
   }
 
-  if (tMaxX < tMinX || tMaxY < tMinY) return null;
-
-  const w = tMaxX - tMinX + 1;
-  const h = tMaxY - tMinY + 1;
-  const mask = new Uint8Array(w * h);
-  let allOnes = true;
-  for (let r = 0; r < h; r++) {
-    for (let c = 0; c < w; c++) {
-      const v = temp[(tMinY - minY + r) * fullW + (tMinX - minX + c)];
-      mask[r * w + c] = v;
-      if (v === 0) allOnes = false;
+  // Aplicar newSel directamente sobre su sub-rectángulo
+  const nxOff = newSel.x - minX;
+  const nyOff = newSel.y - minY;
+  const nMask = newSel.mask;
+  if (mode === "add") {
+    if (!nMask) {
+      for (let r = 0; r < newSel.h; r++) {
+        const rowOff = (nyOff + r) * fullW + nxOff;
+        temp.fill(1, rowOff, rowOff + newSel.w);
+      }
+    } else {
+      for (let r = 0; r < newSel.h; r++) {
+        const dstOff = (nyOff + r) * fullW + nxOff;
+        const srcOff = r * newSel.w;
+        for (let c = 0; c < newSel.w; c++) {
+          if (nMask[srcOff + c] === 1) temp[dstOff + c] = 1;
+        }
+      }
+    }
+  } else if (mode === "subtract") {
+    if (!nMask) {
+      for (let r = 0; r < newSel.h; r++) {
+        const rowOff = (nyOff + r) * fullW + nxOff;
+        temp.fill(0, rowOff, rowOff + newSel.w);
+      }
+    } else {
+      for (let r = 0; r < newSel.h; r++) {
+        const dstOff = (nyOff + r) * fullW + nxOff;
+        const srcOff = r * newSel.w;
+        for (let c = 0; c < newSel.w; c++) {
+          if (nMask[srcOff + c] === 1) temp[dstOff + c] = 0;
+        }
+      }
+    }
+  } else {
+    // intersect: marcar intersección con bit 2 (valor 3 = en ambos)
+    if (!nMask) {
+      for (let r = 0; r < newSel.h; r++) {
+        const dstOff = (nyOff + r) * fullW + nxOff;
+        for (let c = 0; c < newSel.w; c++) {
+          if (temp[dstOff + c] === 1) temp[dstOff + c] = 3;
+        }
+      }
+    } else {
+      for (let r = 0; r < newSel.h; r++) {
+        const dstOff = (nyOff + r) * fullW + nxOff;
+        const srcOff = r * newSel.w;
+        for (let c = 0; c < newSel.w; c++) {
+          if (nMask[srcOff + c] === 1 && temp[dstOff + c] === 1) temp[dstOff + c] = 3;
+        }
+      }
     }
   }
 
-  return allOnes ? { x: tMinX, y: tMinY, w, h } : { x: tMinX, y: tMinY, w, h, mask };
+  const targetVal = mode === "intersect" ? 3 : 1;
+  let tMinX = fullW;
+  let tMinY = fullH;
+  let tMaxX = -1;
+  let tMaxY = -1;
+  let count = 0;
+  for (let r = 0; r < fullH; r++) {
+    const rowOff = r * fullW;
+    for (let c = 0; c < fullW; c++) {
+      if (temp[rowOff + c] === targetVal) {
+        count++;
+        if (c < tMinX) tMinX = c;
+        if (c > tMaxX) tMaxX = c;
+        if (r < tMinY) tMinY = r;
+        if (r > tMaxY) tMaxY = r;
+      }
+    }
+  }
+
+  if (count === 0) return null;
+
+  const w = tMaxX - tMinX + 1;
+  const h = tMaxY - tMinY + 1;
+  const outX = minX + tMinX;
+  const outY = minY + tMinY;
+  if (count === w * h) {
+    return { x: outX, y: outY, w, h };
+  }
+
+  const mask = new Uint8Array(w * h);
+  for (let r = 0; r < h; r++) {
+    const srcOff = (tMinY + r) * fullW + tMinX;
+    const dstOff = r * w;
+    for (let c = 0; c < w; c++) {
+      mask[dstOff + c] = temp[srcOff + c] === targetVal ? 1 : 0;
+    }
+  }
+
+  return { x: outX, y: outY, w, h, mask };
 }
 
 
@@ -182,12 +254,20 @@ export function clearSelection() {
   if (!state.selection) return false;
   const { x, y, w, h } = state.selection;
   for (let r = y; r < y + h; r++) {
+    const row = state.grid[r];
+    if (!row) continue;
     for (let c = x; c < x + w; c++) {
-      if (isInsideSelection(c, r) && state.grid[r] && state.grid[r][c] !== undefined) {
-        state.grid[r][c] = 0;
+      if (isInsideSelection(c, r) && row[c] !== undefined) {
+        row[c] = 0;
       }
     }
   }
+  if (w > 0 && h > 0) markActiveLayerDirtyRect(x, y, x + w - 1, y + h - 1);
+  const activeLayer = state.layers?.[state.activeLayerIndex];
+  if (Array.isArray(activeLayer?.outOfBounds) && activeLayer.outOfBounds.length > 0) {
+    activeLayer.outOfBounds = activeLayer.outOfBounds.filter(([ox, oy]) => !isInsideSelection(ox, oy));
+  }
+  state.floatingSelection = null;
   state.isDirtySinceImport = true;
   return true;
 }
@@ -207,65 +287,153 @@ export function magicSelectAt(startX, startY, { tolerance = 0, contiguous = true
 
   const targetRgb = targetIdx === 0 ? null : parseColorToRgb(state.paletteMap[targetIdx]);
   const tolSq = (tolerance * 2.2) ** 2;
-
-  const matches = (idx) => {
-    if (idx === targetIdx) return true;
-    if (tolerance <= 0 || idx === 0 || targetIdx === 0) return false;
-    const rgb = parseColorToRgb(state.paletteMap[idx]);
-    if (!rgb || !targetRgb) return false;
-    const dr = rgb[0] - targetRgb[0];
-    const dg = rgb[1] - targetRgb[1];
-    const db = rgb[2] - targetRgb[2];
-    return dr * dr + dg * dg + db * db <= tolSq;
-  };
+  let maxPalIdx = targetIdx;
+  const palEntries = Object.entries(state.paletteMap || {});
+  for (let i = 0; i < palEntries.length; i++) {
+    const idx = Number(palEntries[i][0]);
+    if (idx > maxPalIdx && Number.isFinite(idx)) maxPalIdx = idx;
+  }
+  const matchLut = new Uint8Array(maxPalIdx + 1);
+  matchLut[targetIdx] = 1;
+  if (tolerance > 0 && targetIdx !== 0 && targetRgb) {
+    for (let i = 0; i < palEntries.length; i++) {
+      const idx = Number(palEntries[i][0]);
+      if (idx <= 0 || idx === targetIdx) continue;
+      const rgb = parseColorToRgb(palEntries[i][1]);
+      if (!rgb) continue;
+      const dr = rgb[0] - targetRgb[0];
+      const dg = rgb[1] - targetRgb[1];
+      const db = rgb[2] - targetRgb[2];
+      if (dr * dr + dg * dg + db * db <= tolSq) matchLut[idx] = 1;
+    }
+  }
+  const lutLen = matchLut.length;
 
   const selected = new Uint8Array(gw * gh);
-  let minX = gw, maxX = -1, minY = gh, maxY = -1;
-
-  const mark = (x, y) => {
-    selected[y * gw + x] = 1;
-    if (x < minX) minX = x;
-    if (x > maxX) maxX = x;
-    if (y < minY) minY = y;
-    if (y > maxY) maxY = y;
-  };
+  const grid = state.grid;
+  let minX = gw;
+  let maxX = -1;
+  let minY = gh;
+  let maxY = -1;
+  let selectedCount = 0;
 
   if (contiguous) {
-    const visited = new Uint8Array(gw * gh);
-    const queue = [[sx, sy]];
-    let head = 0;
-    while (head < queue.length) {
-      const [cx, cy] = queue[head++];
-      if (cx < 0 || cx >= gw || cy < 0 || cy >= gh) continue;
-      const flat = cy * gw + cx;
-      if (visited[flat]) continue;
-      visited[flat] = 1;
-      if (!matches(state.grid[cy][cx])) continue;
-      mark(cx, cy);
-      queue.push([cx + 1, cy], [cx - 1, cy], [cx, cy + 1], [cx, cy - 1]);
+    const startIdx = grid[sy][sx];
+    if (startIdx >= lutLen || !matchLut[startIdx]) return false;
+
+    let stackCap = Math.max(1024, Math.min(gw * gh, 65536));
+    let stack = new Int32Array(stackCap);
+    let sp = 0;
+    const pushSpan = (x, y) => {
+      if (sp + 2 > stackCap) {
+        stackCap *= 2;
+        const next = new Int32Array(stackCap);
+        next.set(stack);
+        stack = next;
+      }
+      stack[sp++] = x;
+      stack[sp++] = y;
+    };
+
+    pushSpan(sx, sy);
+
+    while (sp > 0) {
+      const cy = stack[--sp];
+      const seedX = stack[--sp];
+      const rowOff = cy * gw;
+      if (selected[rowOff + seedX]) continue;
+      const row = grid[cy];
+      const sv = row[seedX];
+      if (sv >= lutLen || !matchLut[sv]) continue;
+
+      let lx = seedX;
+      while (lx > 0 && !selected[rowOff + lx - 1]) {
+        const v = row[lx - 1];
+        if (v >= lutLen || !matchLut[v]) break;
+        lx--;
+      }
+      let rx = seedX;
+      while (rx + 1 < gw && !selected[rowOff + rx + 1]) {
+        const v = row[rx + 1];
+        if (v >= lutLen || !matchLut[v]) break;
+        rx++;
+      }
+
+      selected.fill(1, rowOff + lx, rowOff + rx + 1);
+      selectedCount += rx - lx + 1;
+      if (lx < minX) minX = lx;
+      if (rx > maxX) maxX = rx;
+      if (cy < minY) minY = cy;
+      if (cy > maxY) maxY = cy;
+
+      if (cy > 0) {
+        const upRow = grid[cy - 1];
+        const upOff = rowOff - gw;
+        let inSpan = false;
+        for (let x = lx; x <= rx; x++) {
+          const v = upRow[x];
+          if (!selected[upOff + x] && v < lutLen && matchLut[v]) {
+            if (!inSpan) {
+              pushSpan(x, cy - 1);
+              inSpan = true;
+            }
+          } else {
+            inSpan = false;
+          }
+        }
+      }
+      if (cy + 1 < gh) {
+        const downRow = grid[cy + 1];
+        const downOff = rowOff + gw;
+        let inSpan = false;
+        for (let x = lx; x <= rx; x++) {
+          const v = downRow[x];
+          if (!selected[downOff + x] && v < lutLen && matchLut[v]) {
+            if (!inSpan) {
+              pushSpan(x, cy + 1);
+              inSpan = true;
+            }
+          } else {
+            inSpan = false;
+          }
+        }
+      }
     }
   } else {
     for (let y = 0; y < gh; y++) {
+      const row = grid[y];
+      const rowOff = y * gw;
       for (let x = 0; x < gw; x++) {
-        if (matches(state.grid[y][x])) mark(x, y);
+        const idx = row[x];
+        if (idx < lutLen && matchLut[idx]) {
+          selected[rowOff + x] = 1;
+          selectedCount++;
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
       }
     }
   }
 
-  if (maxX < minX || maxY < minY) return false;
+  if (selectedCount === 0) return false;
 
   const w = maxX - minX + 1;
   const h = maxY - minY + 1;
-  const mask = new Uint8Array(w * h);
-  for (let y = minY; y <= maxY; y++) {
-    for (let x = minX; x <= maxX; x++) {
-      if (selected[y * gw + x]) {
-        mask[(y - minY) * w + (x - minX)] = 1;
-      }
+  let nextSel;
+  if (selectedCount === w * h) {
+    nextSel = { x: minX, y: minY, w, h };
+  } else {
+    const mask = new Uint8Array(w * h);
+    for (let y = minY; y <= maxY; y++) {
+      const srcOff = y * gw + minX;
+      const dstOff = (y - minY) * w;
+      mask.set(selected.subarray(srcOff, srcOff + w), dstOff);
     }
+    nextSel = { x: minX, y: minY, w, h, mask };
   }
 
-  const nextSel = { x: minX, y: minY, w, h, mask };
   state.selection = combineSelections(state.selection, nextSel, mode);
   return true;
 }

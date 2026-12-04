@@ -4,6 +4,8 @@
  * hit-testing de guías de regla, snap/lock a sub-grilla custom y predicados de input.
  */
 
+import { ALT_CENTER_SHAPE_TOOLS } from "./symmetryDragCore.js";
+
 export const REGION_TOOLS = new Set(["bucket", "fill", "backgroundEraser", "magicSelect"]);
 export const READ_ONLY_TOOLS = new Set([
   "select",
@@ -110,19 +112,24 @@ export function applyCustomGridConstraintsToPoint({
 }
 
 /**
- * Determina si el evento de puntero debe arrastrar el eje de simetría.
+ * Determina si el evento de puntero debe arrastrar el eje de simetría sin colisionar con Free Transform,
+ * formas desde el centro (`Alt`) ni resta de selección (`Alt`).
  */
 export function shouldDragSymmetryAxis({
   symmetryActive,
+  freeTransformActive = false,
   isMovingSymmetryAxis,
+  isEdgeHandleHit = false,
   altKey,
   ctrlKey,
   shiftKey,
   currentTool,
 }) {
-  if (!symmetryActive) return false;
+  if (!symmetryActive || freeTransformActive) return false;
+  if (isEdgeHandleHit) return true;
   if (isMovingSymmetryAxis) return true;
-  return Boolean(altKey && !ctrlKey && !shiftKey && !ALT_SELECTION_TOOLS.has(currentTool));
+  if (!altKey || ctrlKey || shiftKey) return false;
+  return !ALT_SELECTION_TOOLS.has(currentTool) && !ALT_CENTER_SHAPE_TOOLS.has(currentTool);
 }
 
 /**
@@ -137,7 +144,8 @@ export function shouldDragSymmetryAxis({
  */
 export function findNearestRulerGuide({ rulerGuides, rawX, rawY, gridW, canvasClientWidth }) {
   if (!Array.isArray(rulerGuides) || !rulerGuides.length) return null;
-  const cellPx = Math.max(1, (canvasClientWidth || gridW) / Math.max(1, gridW));
+  if (!(gridW > 0) || !(canvasClientWidth > 0)) return null;
+  const cellPx = Math.max(1, canvasClientWidth / gridW);
   const tol = Math.max(0.35, 8 / cellPx);
 
   let bestIndex = -1;

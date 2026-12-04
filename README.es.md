@@ -1,4 +1,4 @@
-# Spritium (`v0.9.0-beta.7`)
+# Spritium (`v0.9.0-beta.8`)
 
 [English](./README.md) | [Español](./README.es.md)
 
@@ -31,7 +31,7 @@
 
 ### 2. Capas, Timeline Matriz y Animación
 * **Capas y Carpetas:** blend modes (`Normal`, `Multiply`, `Screen`, `Overlay`, `Darken`, `Lighten`, `Color Dodge`, `Color Burn`), opacidad por capa, multiselección (`Ctrl+Clic`), bloqueo, Drag & Drop y renombrado inline (`Doble clic` / `F2`).
-* **Movimiento No Destructivo:** mover, rotar (`RotSprite`) o transformar libremente (`Shift+T`) conserva los píxeles fuera de cuadro por capa sin recortarlos.
+* **Movimiento No Destructivo:** mover, rotar (rotación preservando silueta) o transformar libremente (`Shift+T`) conserva los píxeles fuera de cuadro por capa sin recortarlos.
 * **Timeline Matriz (`Matriz ^`):** grilla expandible de **Capas × Frames** con controles de reproducción, **Tag Frames** con loop por tag, **Linked Cels**, Drag & Drop y **Onion Skin Pro** (opacidad regulable, rango Prev/Next y **Modo Rojo / Azul**).
 * **Exportación Multi-Formato:** vista previa en vivo, escala *Nearest-Neighbor* (`1×–16×`), **GIF Animado** (LZW 100% client-side), **Tira PNG** (`Fila` / `Columna` / `Grilla N×M`), **Atlas (PNG + JSON)** y archivos de proyecto `.spritium`.
 
@@ -100,7 +100,7 @@ Usá **Ayuda → Enviar Feedback / Reportar Bug** dentro de la app (adjunta paso
 
 ## Estado Beta y Comunidad
 
-Spritium se encuentra actualmente en **Beta pública (`v0.9.0-beta.7`)**. Las herramientas principales son estables para producción, pero seguimos puliendo detalles y testeando fuerte.
+Spritium se encuentra actualmente en **Beta pública (`v0.9.0-beta.8`)**. Las herramientas principales son estables para producción, pero seguimos puliendo detalles y testeando fuerte.
 
 * **Discord:** Sumate a nuestra [Comunidad en Discord](https://discord.gg/cxPmhUNFPj) para compartir sprites, dudas o sugerencias.
 * **Feedback integrado:** **Ayuda → Enviar Feedback / Reportar Bug** directo desde el editor.

@@ -24,6 +24,8 @@ let animAngle = 0;
 let animLastTs = 0;
 let animFrameAccum = 0;
 let animFrameIdx = 0;
+let cachedFrameCache = null;
+let cachedNormalsCache = null;
 
 function readOptions() {
   const num = (id, def) => {
@@ -81,8 +83,17 @@ function renderPreview() {
   if (aVal) aVal.textContent = `${Math.round(opts.ambient * 100)}%`;
 
   const frameIdx = animRafId ? animFrameIdx : (state.activeFrameIndex ?? 0);
-  const { w, h, rgba } = getComposedFrameRgba(frameIdx);
-  const normals = generateNormalMapPixels(rgba, w, h, opts);
+  const frameKey = `${frameIdx}:${state.currentHistoryActionId}:${state.layers?.length || 0}`;
+  if (!cachedFrameCache || cachedFrameCache.key !== frameKey) {
+    cachedFrameCache = { key: frameKey, data: getComposedFrameRgba(frameIdx) };
+    cachedNormalsCache = null;
+  }
+  const { w, h, rgba } = cachedFrameCache.data;
+  const normalKey = `${frameKey}:${opts.strength}:${opts.bevelWeight}:${opts.lumaWeight}:${opts.smoothPasses}:${opts.convention}:${opts.tileable}`;
+  if (!cachedNormalsCache || cachedNormalsCache.key !== normalKey) {
+    cachedNormalsCache = { key: normalKey, normals: generateNormalMapPixels(rgba, w, h, opts) };
+  }
+  const normals = cachedNormalsCache.normals;
   const lit = renderLitSpritePixels(rgba, normals, w, h, {
     x: lightPos.x,
     y: lightPos.y,
@@ -187,6 +198,8 @@ function bindModalEvents() {
 export function openNormalMapModal() {
   const modal = document.getElementById("normalMapModal");
   if (!modal) return;
+  cachedFrameCache = null;
+  cachedNormalsCache = null;
   animFrameIdx = state.activeFrameIndex ?? 0;
   bindModalEvents();
   modal.classList.add("open");
@@ -258,8 +271,17 @@ export function toggleNormalAnimPreview() {
 export function openNormalMapInNewTab() {
   const opts = readOptions();
   const frameIdx = animRafId ? animFrameIdx : (state.activeFrameIndex ?? 0);
-  const { w, h, rgba } = getComposedFrameRgba(frameIdx);
-  const normals = generateNormalMapPixels(rgba, w, h, opts);
+  const frameKey = `${frameIdx}:${state.currentHistoryActionId}:${state.layers?.length || 0}`;
+  if (!cachedFrameCache || cachedFrameCache.key !== frameKey) {
+    cachedFrameCache = { key: frameKey, data: getComposedFrameRgba(frameIdx) };
+    cachedNormalsCache = null;
+  }
+  const { w, h, rgba } = cachedFrameCache.data;
+  const normalKey = `${frameKey}:${opts.strength}:${opts.bevelWeight}:${opts.lumaWeight}:${opts.smoothPasses}:${opts.convention}:${opts.tileable}`;
+  if (!cachedNormalsCache || cachedNormalsCache.key !== normalKey) {
+    cachedNormalsCache = { key: normalKey, normals: generateNormalMapPixels(rgba, w, h, opts) };
+  }
+  const normals = cachedNormalsCache.normals;
   const grid = createEmptyGrid(w, h);
   /** @type {Record<number, string | null>} */
   const paletteMap = { 0: null };
@@ -331,8 +353,17 @@ export function setNormalViewMode(mode) {
 export function exportNormalMapPng() {
   const opts = readOptions();
   const frameIdx = animRafId ? animFrameIdx : (state.activeFrameIndex ?? 0);
-  const { w, h, rgba } = getComposedFrameRgba(frameIdx);
-  const normals = generateNormalMapPixels(rgba, w, h, opts);
+  const frameKey = `${frameIdx}:${state.currentHistoryActionId}:${state.layers?.length || 0}`;
+  if (!cachedFrameCache || cachedFrameCache.key !== frameKey) {
+    cachedFrameCache = { key: frameKey, data: getComposedFrameRgba(frameIdx) };
+    cachedNormalsCache = null;
+  }
+  const { w, h, rgba } = cachedFrameCache.data;
+  const normalKey = `${frameKey}:${opts.strength}:${opts.bevelWeight}:${opts.lumaWeight}:${opts.smoothPasses}:${opts.convention}:${opts.tileable}`;
+  if (!cachedNormalsCache || cachedNormalsCache.key !== normalKey) {
+    cachedNormalsCache = { key: normalKey, normals: generateNormalMapPixels(rgba, w, h, opts) };
+  }
+  const normals = cachedNormalsCache.normals;
   const c = document.createElement("canvas");
   c.width = w;
   c.height = h;

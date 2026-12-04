@@ -49,6 +49,7 @@ import {
   advanceWin98Sequence,
   resolveShortcutAction,
 } from "./core/shortcutResolverCore.js";
+import { isEditableKeyboardTarget } from "./canvas/inputStateCore.js";
 
 export {
   CLOSE_MODAL_IDS,
@@ -69,7 +70,12 @@ export function getActiveFocusZone() {
 /** Ejecuta deshacer sobre el historial de estados y actualiza el mensaje de estado. */
 export function performUndo() {
   if (state.freeTransform) { cancelFreeTransform(); return; }
-  if (TOOL_STRATEGIES.polygon?.hasPendingSession?.()) { TOOL_STRATEGIES.polygon.undoLastVertex(); return; }
+  if (TOOL_STRATEGIES.line?.isBending?.()) {
+    if (TOOL_STRATEGIES.line.undoCurveStep) TOOL_STRATEGIES.line.undoCurveStep();
+    else TOOL_STRATEGIES.line.cancelBend();
+    return;
+  }
+  if (TOOL_STRATEGIES.polygon?.hasPendingSession?.()) { TOOL_STRATEGIES.polygon.cancelPolygon(); return; }
   if (undo()) {
     syncCanvasColorsToPalette();
     setStatus({ key: "log.undo_applied" }, false, "pixel");
@@ -129,8 +135,14 @@ function dispatchShortcutAction(resolved, e) {
       break;
     case "openHelpModal": document.getElementById("helpModal")?.classList.add("open"); break;
     case "closeModal": document.getElementById(resolved.arg)?.classList.remove("open"); break;
-    case "commitLineBend": TOOL_STRATEGIES.line.commitBend(); break;
+    case "commitLineBend":
+      if (TOOL_STRATEGIES.line.commitBend()) {
+        if (state.layers?.[state.activeLayerIndex]?.type === "tilemap") reconcileActiveTilemapLayer();
+        syncCanvasColorsToPalette();
+      }
+      break;
     case "cancelLineBend": TOOL_STRATEGIES.line.cancelBend(); break;
+    case "deleteVectorCurveNode": TOOL_STRATEGIES.line.deleteSelectedCurveNode?.(); break;
     case "commitPolygon":
       if (TOOL_STRATEGIES.polygon.commitPolygon()) {
         if (state.layers?.[state.activeLayerIndex]?.type === "tilemap") reconcileActiveTilemapLayer();
@@ -223,7 +235,7 @@ export function setupKeyboardShortcuts() {
   }, { capture: true });
 
   window.addEventListener("keydown", (e) => {
-    if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.tagName === "SELECT" || e.target.isContentEditable) return;
+    if (isEditableKeyboardTarget(e.target?.tagName, Boolean(e.target?.isContentEditable))) return;
     if (handleWin98CodeKey(e)) return;
     if (!document.getElementById("launcherOverlay")?.classList.contains("hidden")) return;
 
@@ -247,7 +259,7 @@ export function setupKeyboardShortcuts() {
 
   window.addEventListener("paste", (e) => {
     const target = e.target;
-    if (target?.tagName === "INPUT" || target?.tagName === "TEXTAREA" || target?.tagName === "SELECT" || target?.isContentEditable) return;
+    if (isEditableKeyboardTarget(target?.tagName, Boolean(target?.isContentEditable))) return;
     if (!document.getElementById("launcherOverlay")?.classList.contains("hidden")) return;
 
     const items = Array.from(e.clipboardData?.items || []);

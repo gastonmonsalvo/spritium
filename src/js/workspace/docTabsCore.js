@@ -37,6 +37,15 @@ export function captureRuntimeExtrasFromState(stateObj, cloneTilesetsFn) {
     tileRot: Number(stateObj.tileRot || 0),
     undoStack: Array.isArray(stateObj.undoStack) ? [...stateObj.undoStack] : [],
     redoStack: Array.isArray(stateObj.redoStack) ? [...stateObj.redoStack] : [],
+    currentHistoryActionId: Number(stateObj.currentHistoryActionId ?? 0),
+    rotSpriteSession: stateObj.rotSpriteSession
+      ? {
+          ...stateObj.rotSpriteSession,
+          baseGrid: Array.isArray(stateObj.rotSpriteSession.baseGrid)
+            ? stateObj.rotSpriteSession.baseGrid.map((row) => [...row])
+            : null,
+        }
+      : null,
   };
 }
 
@@ -49,6 +58,15 @@ export function captureRuntimeExtrasFromState(stateObj, cloneTilesetsFn) {
 export function applyTabExtrasToState(target, stateObj, cloneTilesetsFn) {
   stateObj.undoStack = Array.isArray(target.undoStack) ? [...target.undoStack] : [];
   stateObj.redoStack = Array.isArray(target.redoStack) ? [...target.redoStack] : [];
+  stateObj.currentHistoryActionId = Number(target.currentHistoryActionId ?? 0);
+  stateObj.rotSpriteSession = target.rotSpriteSession
+    ? {
+        ...target.rotSpriteSession,
+        baseGrid: Array.isArray(target.rotSpriteSession.baseGrid)
+          ? target.rotSpriteSession.baseGrid.map((row) => [...row])
+          : null,
+      }
+    : null;
   stateObj.sourceImageFile = target.sourceImageFile || null;
   stateObj.sourceImportOptions = target.sourceImportOptions ? { ...target.sourceImportOptions } : null;
   stateObj.resBaseSnapshot = target.resBaseSnapshot || null;

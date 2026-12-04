@@ -11,6 +11,8 @@ import {
   hitTestResizeEdgeRect,
   snapResizeDim,
   computeResizeTargets,
+  computeResizeCellPx,
+  computeResizeOverlayBox,
 } from "./canvasResizeCore.js";
 
 export {
@@ -18,6 +20,8 @@ export {
   hitTestResizeEdgeRect,
   snapResizeDim,
   computeResizeTargets,
+  computeResizeCellPx,
+  computeResizeOverlayBox,
 } from "./canvasResizeCore.js";
 
 function getTiledFactors() {
@@ -104,8 +108,16 @@ export function createCanvasResizeDragController(canvas) {
     const cRect = canvas.getBoundingClientRect();
     const originX = cRect.left + canvas.clientLeft;
     const originY = cRect.top + canvas.clientTop;
-    const badgeX = Math.max(70, Math.min(window.innerWidth - 8, originX + pxW));
-    const badgeY = Math.max(24, Math.min(window.innerHeight - 28, originY + pxH + 8));
+    const containerRect = document.getElementById("canvasContainer")?.getBoundingClientRect?.() || null;
+    const box = computeResizeOverlayBox({
+      originX,
+      originY,
+      pxW,
+      pxH,
+      clipRect: containerRect,
+      viewportW: window.innerWidth,
+      viewportH: window.innerHeight,
+    });
     const isWin98 = document.body?.classList.contains("theme-win98");
     const isLight = Boolean(state.isLightTheme) || document.body?.classList.contains("theme-light");
     const cfg = state.guidesOverlayConfig || {};
@@ -121,10 +133,12 @@ export function createCanvasResizeDragController(canvas) {
     const badgeText = drag.snap8 ? `${drag.targetW} × ${drag.targetH} px (×8)` : `${drag.targetW} × ${drag.targetH} px`;
     overlay.style.display = "block";
     overlay.innerHTML =
-      `<svg style="position:fixed;left:${originX.toFixed(1)}px;top:${originY.toFixed(1)}px;width:${Math.max(2, pxW)}px;height:${Math.max(2, pxH)}px;overflow:visible;pointer-events:none;">` +
+      `<div style="position:fixed;left:${box.clipLeft.toFixed(1)}px;top:${box.clipTop.toFixed(1)}px;width:${box.clipW.toFixed(1)}px;height:${box.clipH.toFixed(1)}px;overflow:hidden;pointer-events:none;">` +
+      `<svg style="position:absolute;left:${box.svgLeft.toFixed(1)}px;top:${box.svgTop.toFixed(1)}px;width:${box.svgW}px;height:${box.svgH}px;overflow:visible;pointer-events:none;">` +
       `<rect x="0" y="0" width="${Math.max(1, pxW)}" height="${Math.max(1, pxH)}" fill="${fillBg}" stroke="${strokeColor}" stroke-width="${thick}" stroke-dasharray="5 3"/>` +
       `</svg>` +
-      `<div style="position:fixed;left:${badgeX.toFixed(1)}px;top:${badgeY.toFixed(1)}px;transform:translateX(-100%);${badgeStyle}padding:2px 7px;font:600 11px/1.2 var(--font-mono,monospace);white-space:nowrap;">${badgeText}</div>`;
+      `</div>` +
+      `<div style="position:fixed;left:${box.badgeX.toFixed(1)}px;top:${box.badgeY.toFixed(1)}px;transform:translateX(-100%);${badgeStyle}padding:2px 7px;font:600 11px/1.2 var(--font-mono,monospace);white-space:nowrap;">${badgeText}</div>`;
   };
 
   if (typeof window !== "undefined") {
@@ -161,8 +175,8 @@ export function createCanvasResizeDragController(canvas) {
         startH: h,
         targetW: w,
         targetH: h,
-        cellPxX: Math.max(1, rect.width / (w * tilesX)),
-        cellPxY: Math.max(1, rect.height / (h * tilesY)),
+        cellPxX: computeResizeCellPx(rect.width, w, tilesX),
+        cellPxY: computeResizeCellPx(rect.height, h, tilesY),
         lastClientX: e.clientX,
         lastClientY: e.clientY,
         snap8: Boolean(e.shiftKey),
